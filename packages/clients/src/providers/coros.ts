@@ -4,6 +4,7 @@ import { dayjs } from "@repo/dates";
 import type {
 	CacheDb,
 	Db,
+	IInsertActivityLapPayload,
 	IInsertActivityPayload,
 	IInsertGearPayload,
 } from "@repo/db";
@@ -15,6 +16,7 @@ import {
 	FileExtensions,
 	type IDbActivity,
 	type IDbGearWithDistance,
+	LapIdentifier,
 	type LoginCredentials,
 	Providers,
 } from "@repo/types";
@@ -90,7 +92,7 @@ function mapDownloadSportType(sportType?: number): string | undefined {
 	}
 }
 
-function mapDbActivityToCorosSportType(
+export function mapDbActivityToCorosSportType(
 	activity?:
 		| Pick<DbActivityPopulated, "type" | "subtype">
 		| { type: string | null; subtype?: string | null }
@@ -194,6 +196,79 @@ async function downloadFileToPath(fileUrl: string, filePath: string) {
 		throw new Error("Error downloading activity file (empty response)");
 	}
 	await writeFile(filePath, bytes);
+}
+
+// COROS returns several lap lists per activity. Type 10 holds the workout
+// structure (warm-up, work, rest, cool-down segments and lap-button laps),
+// type 2 the automatic 1 km splits, type -1 the activity total. Lap items
+// carry centimetres and centiseconds.
+const COROS_LAP_LIST_WORKOUT = 10;
+const COROS_LAP_LIST_AUTO = 2;
+const COROS_LAP_MODE_WORK = 2;
+const COROS_LAP_MODE_REST = 3;
+const COROS_LAP_MODE_WARM_UP = 4;
+
+type CorosLapItem =
+	CorosActivityDetails["lapList"][number]["lapItemList"][number] & {
+		time?: number;
+	};
+
+function pickLapList(activity: CorosActivityDetails) {
+	const lists = activity.lapList ?? [];
+	return (
+		lists.find(
+			(list) =>
+				list.type === COROS_LAP_LIST_WORKOUT && list.lapItemList.length > 0,
+		) ??
+		lists.find(
+			(list) =>
+				list.type === COROS_LAP_LIST_AUTO && list.lapItemList.length > 0,
+		)
+	);
+}
+
+function mapLapIdentifier(
+	mode: number | undefined,
+	isIntervalWorkout: boolean,
+) {
+	switch (mode) {
+		case COROS_LAP_MODE_WARM_UP:
+			return LapIdentifier.WARM_UP;
+		case COROS_LAP_MODE_REST:
+			return LapIdentifier.REST;
+		case COROS_LAP_MODE_WORK:
+			// Work segments only read as "speed" when the workout alternates
+			// them with rests; a plain run's laps are just runs.
+			return isIntervalWorkout ? LapIdentifier.SPEED : LapIdentifier.RUN;
+		default:
+			return LapIdentifier.RUN;
+	}
+}
+
+export function mapLaps(
+	activity: CorosActivityDetails,
+): IInsertActivityLapPayload[] {
+	const list = pickLapList(activity);
+	if (!list) return [];
+	const items = list.lapItemList as CorosLapItem[];
+	const isIntervalWorkout = items.some(
+		(item) => item.mode === COROS_LAP_MODE_REST,
+	);
+	return items.map((item, index) => {
+		const elapsedCentiseconds = item.time ?? 0;
+		const pauseCentiseconds = item.pauseTime ?? 0;
+		return {
+			lapNumber: item.lapIndex || index + 1,
+			identifier: mapLapIdentifier(item.mode, isIntervalWorkout),
+			distance: Math.round((item.distance ?? 0) / 100),
+			elapsedTime: Math.round(elapsedCentiseconds / 100),
+			movingTime: Math.round(
+				Math.max(0, elapsedCentiseconds - pauseCentiseconds) / 100,
+			),
+			averageHeartRate: item.avgHr > 0 ? item.avgHr : undefined,
+			maximumHeartRate: item.maxHr > 0 ? item.maxHr : undefined,
+		};
+	});
 }
 
 function mapActivity(activity: CorosActivityDetails, id: string): IDbActivity {
@@ -468,9 +543,14 @@ export class CorosClient extends Base implements Client {
 	public syncActivity(
 		activityId: string,
 		sportType?: string | number,
+		options?: { force?: boolean },
 	): Promise<IInsertActivityPayload> {
-		return this.getActivity(activityId, { sportType }).then((activity) => {
+		return this.getActivity(activityId, {
+			sportType,
+			force: options?.force,
+		}).then((activity) => {
 			const data = mapActivity(activity, activityId);
+			const laps = mapLaps(activity);
 			return {
 				activity: {
 					data,
@@ -483,6 +563,8 @@ export class CorosClient extends Base implements Client {
 						data: "{}", // JSON.stringify(activity),
 					},
 				},
+				// Only replace stored laps when COROS actually has lap data.
+				...(laps.length > 0 ? { laps } : {}),
 			};
 		});
 	}

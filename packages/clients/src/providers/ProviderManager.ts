@@ -93,6 +93,11 @@ export class ProviderManager {
 		return this._clients[provider];
 	}
 
+	/** The initialised client for a provider; throws when not initialised. */
+	public getClient(provider: Providers): Client {
+		return this._getProvider(provider);
+	}
+
 	public initializeClient(options: ProviderOptions) {
 		this._clients[options.provider] = initializeProviderClient(
 			this._db,

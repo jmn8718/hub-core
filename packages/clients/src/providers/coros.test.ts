@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { dayjs } from "@repo/dates";
 import { createTestCacheDb, createTestDb } from "@repo/db/utils";
-import { ActivitySubType, ActivityType } from "@repo/types";
+import { ActivitySubType, ActivityType, LapIdentifier } from "@repo/types";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { activities, activitiesData } from "../mocks/coros.js";
 import { CorosClient } from "./coros.js";
@@ -278,6 +278,123 @@ describe.sequential("coros client", () => {
 		const result = await client.syncActivity(bikeActivityId, 200);
 		expect(result.activity.data.type).toBe(ActivityType.BIKE);
 		expect(result.activity.data.subtype).toBeUndefined();
+	});
+
+	test("maps laps from the workout lap list, falling back to auto splits", async () => {
+		const { client } = await createContext();
+		await client.connect({
+			username: "user1",
+			password: "password2",
+		});
+		const base = activitiesData["464238568991129601"];
+		const item = (
+			overrides: Partial<{
+				lapIndex: number;
+				distance: number;
+				time: number;
+				pauseTime: number;
+				mode: number;
+				avgHr: number;
+				maxHr: number;
+			}>,
+		) =>
+			({
+				...base.lapList[0]?.lapItemList[0],
+				lapIndex: 1,
+				distance: 100000,
+				time: 30000,
+				pauseTime: 0,
+				mode: 0,
+				avgHr: 0,
+				maxHr: 0,
+				...overrides,
+			}) as never;
+
+		const workoutId = "laps-workout";
+		activitiesData[workoutId] = {
+			...base,
+			lapList: [
+				{
+					type: 2,
+					lapDistance: 100000,
+					fastLapIndexList: [],
+					lapItemList: [item({ lapIndex: 1 }), item({ lapIndex: 2 })],
+				},
+				{
+					type: 10,
+					lapDistance: 100000,
+					fastLapIndexList: [],
+					lapItemList: [
+						item({
+							lapIndex: 1,
+							mode: 4,
+							distance: 150000,
+							time: 60000,
+							avgHr: 120,
+							maxHr: 130,
+						}),
+						item({
+							lapIndex: 2,
+							mode: 2,
+							distance: 100000,
+							time: 24000,
+							pauseTime: 100,
+							avgHr: 160,
+							maxHr: 170,
+						}),
+						item({ lapIndex: 3, mode: 3, distance: 10000, time: 6000 }),
+						item({ lapIndex: 4, mode: 2, distance: 100000, time: 23500 }),
+						item({ lapIndex: 5, mode: 5, distance: 80000, time: 36000 }),
+					],
+				},
+			],
+		} as never;
+		const workout = await client.syncActivity(workoutId);
+		expect(workout.laps?.map((lap) => lap.identifier)).toEqual([
+			LapIdentifier.WARM_UP,
+			LapIdentifier.SPEED,
+			LapIdentifier.REST,
+			LapIdentifier.SPEED,
+			LapIdentifier.RUN,
+		]);
+		expect(workout.laps?.[0]).toMatchObject({
+			lapNumber: 1,
+			distance: 1500,
+			elapsedTime: 600,
+			movingTime: 600,
+			averageHeartRate: 120,
+			maximumHeartRate: 130,
+		});
+		expect(workout.laps?.[1]).toMatchObject({
+			elapsedTime: 240,
+			movingTime: 239,
+		});
+		expect(workout.laps?.[2]?.averageHeartRate).toBeUndefined();
+
+		const plainId = "laps-plain";
+		activitiesData[plainId] = {
+			...base,
+			lapList: [
+				{
+					type: 2,
+					lapDistance: 100000,
+					fastLapIndexList: [],
+					lapItemList: [
+						item({ lapIndex: 1, mode: 0 }),
+						item({ lapIndex: 2, mode: 2, distance: 64131, time: 19000 }),
+					],
+				},
+			],
+		} as never;
+		const plain = await client.syncActivity(plainId);
+		expect(plain.laps?.map((lap) => lap.identifier)).toEqual([
+			LapIdentifier.RUN,
+			LapIdentifier.RUN,
+		]);
+		expect(plain.laps?.[1]?.distance).toBe(641);
+
+		const noLaps = await client.syncActivity("464238568991129601");
+		expect(noLaps.laps).toBeUndefined();
 	});
 
 	test("maps running metadata from coros activity details", async () => {

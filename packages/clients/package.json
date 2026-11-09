@@ -20,7 +20,8 @@
     "clean": "rimraf .turbo node_modules dist",
     "pretest": "pnpm --filter @repo/db build",
     "test": "vitest run",
-    "activities:download-all": "tsx src/scripts/download-all-activities.ts"
+    "activities:download-all": "tsx src/scripts/download-all-activities.ts",
+    "activities:regenerate-laps": "tsx src/scripts/regenerate-laps.ts"
   },
   "dependencies": {
     "@repo/dates": "workspace:*",

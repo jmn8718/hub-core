@@ -1,7 +1,6 @@
 import { existsSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
-import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { dirname, join } from "node:path";
 import {
 	CacheDb,
 	Db,
@@ -15,6 +14,16 @@ import { type IConnection, Providers } from "@repo/types";
 import pQueue from "p-queue";
 import { ProviderManager } from "../providers/ProviderManager.js";
 import { getFileExtension } from "../utils/getFileExtension.js";
+import {
+	ALL_PROVIDERS,
+	connectProviders,
+	hasFlag,
+	isRateLimitError,
+	loadScriptEnv,
+	parseProviders,
+	readFlagValue,
+	requireValue,
+} from "./shared.js";
 
 /**
  * Downloads every activity file (FIT for COROS, TCX for Garmin and Strava)
@@ -30,18 +39,7 @@ import { getFileExtension } from "../utils/getFileExtension.js";
  *   STRAVA_CLIENT_ID / STRAVA_CLIENT_SECRET (opt-in via --providers; refresh token read from the local db profile)
  */
 
-function loadEnvFile(path: string) {
-	try {
-		process.loadEnvFile(path);
-	} catch {
-		// ignore missing files
-	}
-}
-
-loadEnvFile(resolve(process.cwd(), ".env"));
-loadEnvFile(
-	resolve(dirname(fileURLToPath(import.meta.url)), "../../../../.env"),
-);
+loadScriptEnv();
 
 type Phase = "data" | "files";
 
@@ -74,10 +72,6 @@ interface ProviderCounters {
 
 type Summary = Record<Phase, Record<Providers, ProviderCounters>>;
 
-const ALL_PROVIDERS = [Providers.COROS, Providers.GARMIN, Providers.STRAVA];
-// Strava is opt-in (--providers COROS,GARMIN,STRAVA): its API is paywalled.
-const DEFAULT_PROVIDERS = [Providers.COROS, Providers.GARMIN];
-
 // Strava's API allows 100 requests per 15 minutes; a file download costs two.
 const QUEUE_SETTINGS: Record<
 	Providers,
@@ -91,37 +85,6 @@ const QUEUE_SETTINGS: Record<
 		intervalCap: 40,
 	},
 };
-
-function readFlagValue(args: string[], flag: string) {
-	const index = args.indexOf(flag);
-	if (index === -1) return undefined;
-	return args[index + 1];
-}
-
-function hasFlag(args: string[], flag: string) {
-	return args.includes(flag);
-}
-
-function requireValue(value: string | undefined, message: string) {
-	if (!value) {
-		throw new Error(message);
-	}
-	return value;
-}
-
-function parseProviders(raw: string | undefined): Providers[] {
-	if (!raw) return DEFAULT_PROVIDERS;
-	const providers = raw
-		.split(",")
-		.map((value) => value.trim().toUpperCase())
-		.filter(Boolean);
-	for (const provider of providers) {
-		if (!ALL_PROVIDERS.includes(provider as Providers)) {
-			throw new Error(`Unknown provider in --providers: ${provider}`);
-		}
-	}
-	return providers as Providers[];
-}
 
 function parseOptions(): Options {
 	const args = process.argv.slice(2);
@@ -191,25 +154,6 @@ function trackFilePath(tracksFolder: string, provider: Providers, id: string) {
 	return join(tracksFolder, provider, `${id}.${getFileExtension(provider)}`);
 }
 
-function isRateLimitError(error: unknown) {
-	const message = (error as Error)?.message ?? String(error);
-	const status =
-		(
-			error as {
-				status?: number;
-				statusCode?: number;
-				response?: { status?: number };
-			}
-		)?.status ??
-		(error as { statusCode?: number })?.statusCode ??
-		(error as { response?: { status?: number } })?.response?.status;
-	return (
-		status === 429 ||
-		/\b429\b/.test(message) ||
-		/rate ?limit|too many requests/i.test(message)
-	);
-}
-
 function emptySummary(): Summary {
 	const perProvider = () =>
 		Object.fromEntries(
@@ -219,69 +163,6 @@ function emptySummary(): Summary {
 			]),
 		) as Record<Providers, ProviderCounters>;
 	return { data: perProvider(), files: perProvider() };
-}
-
-async function connectProviders(params: {
-	manager: ProviderManager;
-	db: Db;
-	providers: Providers[];
-	dryRun: boolean;
-}): Promise<Set<Providers>> {
-	const { manager, db, providers, dryRun } = params;
-	const env = process.env;
-	const connected = new Set<Providers>();
-
-	for (const provider of providers) {
-		if (provider === Providers.COROS || provider === Providers.GARMIN) {
-			const username = env[`${provider}_USERNAME`];
-			const password = env[`${provider}_PASSWORD`];
-			if (!username || !password) {
-				console.warn(
-					`${provider}: skipped, set ${provider}_USERNAME and ${provider}_PASSWORD`,
-				);
-				continue;
-			}
-			if (dryRun) {
-				connected.add(provider);
-				continue;
-			}
-			manager.initializeClient({ provider });
-			await manager.connect(provider, { username, password });
-			connected.add(provider);
-			continue;
-		}
-
-		const clientId = env.STRAVA_CLIENT_ID;
-		const clientSecret = env.STRAVA_CLIENT_SECRET;
-		if (!clientId || !clientSecret) {
-			console.warn(
-				"STRAVA: skipped, set STRAVA_CLIENT_ID and STRAVA_CLIENT_SECRET",
-			);
-			continue;
-		}
-		const externalId = env.STRAVA_EXTERNAL_ID;
-		const refreshToken =
-			env.STRAVA_REFRESH_TOKEN ||
-			(await db.getProfileToken(Providers.STRAVA, externalId))?.refreshToken;
-		if (!refreshToken) {
-			console.warn(
-				"STRAVA: skipped, no refresh token in STRAVA_REFRESH_TOKEN or the local db profile",
-			);
-			continue;
-		}
-		if (dryRun) {
-			connected.add(provider);
-			continue;
-		}
-		manager.initializeClient({
-			provider: Providers.STRAVA,
-			options: { clientId, clientSecret },
-		});
-		await manager.connect(Providers.STRAVA, { refreshToken, externalId });
-		connected.add(provider);
-	}
-
-	return connected;
 }
 
 async function runDataPhase(params: {
