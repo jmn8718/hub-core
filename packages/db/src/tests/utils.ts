@@ -13,20 +13,13 @@ import {
 	providerActivities,
 	providerGears,
 } from "../schemas/app.js";
-import {
-	appUsers,
-	authIdentities,
-	syncSessions,
-	syncState,
-} from "../schemas/sync.js";
+import { appUsers, authIdentities } from "../schemas/sync.js";
 
 import { data } from "../mocks/index.js";
 
 export function clearData(client: DbClient) {
 	return Promise.all([
 		client.delete(authIdentities),
-		client.delete(syncSessions),
-		client.delete(syncState),
 		client.delete(activitiesConnection),
 		client.delete(activityLaps),
 		client.delete(gearsConnection),

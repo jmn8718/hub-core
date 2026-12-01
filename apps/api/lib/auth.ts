@@ -29,8 +29,7 @@ function parseList(value: string | undefined) {
 // The data routes under /api/client, /api/provider-files and
 // /api/strava/subscriptions operate on a single shared data set and on the
 // provider credentials configured for this deployment. They are therefore
-// restricted to an explicit allow-list of Supabase users. Sync routes are
-// scoped per user and stay on requireUser.
+// restricted to an explicit allow-list of Supabase users.
 const allowedEmails = parseList(process.env.API_ALLOWED_EMAILS);
 const allowedUserIds = parseList(process.env.API_ALLOWED_USER_IDS);
 let warnedAboutEmptyAllowList = false;

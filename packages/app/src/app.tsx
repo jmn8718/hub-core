@@ -1,5 +1,5 @@
 import type { Client } from "@repo/clients";
-import { AppType } from "@repo/types";
+import type { AppType } from "@repo/types";
 import type { ReactNode } from "react";
 import {
 	Navigate,
@@ -43,16 +43,6 @@ export function App({ client, type }: { client: Client; type: AppType }) {
 										<Route
 											path={AppRoutes.SETTINGS}
 											element={<Pages.SettingsPage />}
-										/>
-										<Route
-											path={AppRoutes.SYNC}
-											element={
-												type === AppType.DESKTOP ? (
-													<Pages.SyncPage />
-												) : (
-													<Navigate to={AppRoutes.SETTINGS} replace />
-												)
-											}
 										/>
 										<Route
 											path={AppRoutes.DATA}

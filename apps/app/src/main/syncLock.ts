@@ -1,6 +1,5 @@
-// Provider imports and cloud sync both write the local database; running them
-// at the same time lets rows slip between a table's export and the sync
-// watermark. Only one of them may run at a time.
+// Two provider imports running at once would both insert the same new
+// activities. Only one may run at a time.
 let activeSync: string | null = null;
 
 export async function runExclusiveSync<T>(

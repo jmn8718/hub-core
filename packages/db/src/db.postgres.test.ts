@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { type PostgresDbClient, createDbClient } from "./client";
 import { Db } from "./db";
 import { migrateDb } from "./migrations";
+import { activities, gears } from "./schemas/postgres/index.js";
 
 /**
  * Runs the Db class against a real Postgres. Skipped unless
@@ -28,8 +29,6 @@ const TABLES = [
 	"provider_gears",
 	"inbody",
 	"cache_records",
-	"sync_sessions",
-	"sync_state",
 	"auth_identities",
 	"app_users",
 ];
@@ -37,7 +36,6 @@ const TABLES = [
 describe.skipIf(!POSTGRES_TEST_URL)("db on postgres", () => {
 	let db: Db;
 	let pg: PostgresDbClient;
-	let userId = "";
 
 	beforeAll(async () => {
 		const client = createDbClient({
@@ -56,12 +54,6 @@ describe.skipIf(!POSTGRES_TEST_URL)("db on postgres", () => {
 			),
 		);
 		db = new Db(client);
-		const user = await db.getOrCreateAppUser({
-			provider: "supabase",
-			providerUserId: "pg-user",
-			email: "pg-user@example.com",
-		});
-		userId = user.userId;
 	});
 
 	afterAll(async () => {
@@ -94,89 +86,6 @@ describe.skipIf(!POSTGRES_TEST_URL)("db on postgres", () => {
 		...overrides,
 	});
 
-	test("creates, pushes, pulls and finishes a sync session", async () => {
-		const session = await db.createSyncSession({ userId, clientId: "pg" });
-		expect(session.startedAt).toMatch(/^\d{4}-\d{2}-\d{2}T/);
-		const row = activityRow();
-		const pushed = await db.pushSyncRows({
-			userId,
-			syncSessionId: session.syncSessionId,
-			table: "activities",
-			batchIndex: 0,
-			rows: [row],
-		});
-		expect(pushed.processed).eq(1);
-
-		const pulled = await db.pullSyncRows({
-			userId,
-			syncSessionId: session.syncSessionId,
-			table: "activities",
-		});
-		expect(pulled.rows.map((item) => item.id)).toContain(row.id);
-		expect(pulled.hasMore).toBe(false);
-
-		const finished = await db.finishSyncSession({
-			userId,
-			syncSessionId: session.syncSessionId,
-		});
-		expect(finished.status).eq("completed");
-	});
-
-	test("enforces row ownership and last-writer-wins on upserts", async () => {
-		const intruder = await db.getOrCreateAppUser({
-			provider: "supabase",
-			providerUserId: "pg-intruder",
-			email: "pg-intruder@example.com",
-		});
-		const row = activityRow({
-			name: "owned",
-			updatedAt: "2026-07-01T00:00:00.000Z",
-		});
-		await db.applySyncRows({ table: "activities", rows: [row], userId });
-
-		const session = await db.createSyncSession({ userId: intruder.userId });
-		await expect(
-			db.pushSyncRows({
-				userId: intruder.userId,
-				syncSessionId: session.syncSessionId,
-				table: "activities",
-				batchIndex: 0,
-				rows: [{ ...row, name: "hijacked" }],
-			}),
-		).rejects.toThrow(/another user/);
-		await expect(
-			db.pushSyncRows({
-				userId: intruder.userId,
-				syncSessionId: session.syncSessionId,
-				table: "activity_laps",
-				batchIndex: 1,
-				rows: [
-					{
-						id: uuidv7(),
-						activityId: row.id,
-						lapNumber: 1,
-						identifier: "run",
-						distance: 1000,
-						elapsedTime: 300,
-						movingTime: 300,
-					},
-				],
-			}),
-		).rejects.toThrow(/reference rows owned by another user/);
-
-		await db.applySyncRows({
-			table: "activities",
-			rows: [{ ...row, name: "newer", updatedAt: "2026-09-01T00:00:00.000Z" }],
-			userId,
-		});
-		await db.applySyncRows({
-			table: "activities",
-			rows: [{ ...row, name: "stale", updatedAt: "2026-08-01T00:00:00.000Z" }],
-			userId,
-		});
-		expect((await db.getActivity(row.id))?.name).eq("newer");
-	});
-
 	test("buckets overviews by activity timezone and pages activities stably", async () => {
 		const before = await db.getActivitiesOverview(12);
 		const may = (rows: { month: string; count: number }[]) =>
@@ -188,7 +97,7 @@ describe.skipIf(!POSTGRES_TEST_URL)("db on postgres", () => {
 				timestamp: Date.parse("2026-04-30T22:00:00.000Z") + 1,
 			}),
 		);
-		await db.applySyncRows({ table: "activities", rows, userId });
+		await pg.insert(activities).values(rows);
 		const after = await db.getActivitiesOverview(12);
 		// Duplicate timestamps collapse to one entry per instant.
 		expect(may(after)).eq(may(before) + 1);
@@ -209,21 +118,15 @@ describe.skipIf(!POSTGRES_TEST_URL)("db on postgres", () => {
 
 	test("lists gears in a stable order with distances", async () => {
 		for (const index of [1, 2, 3]) {
-			await db.applySyncRows({
-				table: "gears",
-				rows: [
-					{
-						id: uuidv7(),
-						name: `Shoes ${index}`,
-						code: `shoes-${index}`,
-						brand: "",
-						type: GearType.SHOES,
-						dateBegin: "2026-01-01",
-						dateEnd: "",
-						maximumDistance: 800,
-					},
-				],
-				userId,
+			await pg.insert(gears).values({
+				id: uuidv7(),
+				name: `Shoes ${index}`,
+				code: `shoes-${index}`,
+				brand: "",
+				type: GearType.SHOES,
+				dateBegin: "2026-01-01",
+				dateEnd: "",
+				maximumDistance: 800,
 			});
 		}
 		const first = await db.getGears({ limit: 2 });

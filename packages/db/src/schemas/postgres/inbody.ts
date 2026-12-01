@@ -28,5 +28,4 @@ export const inbody = pgTable("inbody", {
 	userId: text("user_id"),
 	updatedAt: text("updated_at").notNull().default(sql`CURRENT_TIMESTAMP::text`),
 	deletedAt: text("deleted_at"),
-	serverUpdatedAt: text("server_updated_at"),
 });

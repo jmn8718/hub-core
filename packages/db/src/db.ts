@@ -18,7 +18,6 @@ import type {
 	IInbodyData,
 	IInbodyUpdateInput,
 	IOverviewData,
-	ISyncStateData,
 	IWeeklyOverviewData,
 	InbodyType,
 	LapIdentifier,
@@ -34,30 +33,17 @@ import {
 	getTableColumns,
 	gt,
 	gte,
-	inArray,
-	isNotNull,
 	isNull,
 	lt,
 	lte,
-	min,
-	ne,
 	or,
 	sql,
 	sum,
 } from "drizzle-orm";
-import type { SQL } from "drizzle-orm";
-import type { SQLiteColumn, SQLiteTable } from "drizzle-orm/sqlite-core";
 import pMap from "p-map";
 import { uuidv7 } from "uuidv7";
 import { type DbClient, type DbDialect, getDbClientDialect } from "./client";
-import {
-	appUsers,
-	authIdentities,
-	inbody,
-	profiles,
-	syncSessions,
-	syncState,
-} from "./schemas";
+import { appUsers, authIdentities, inbody, profiles } from "./schemas";
 import {
 	activities,
 	activitiesConnection,
@@ -98,79 +84,12 @@ interface IDbActivityRow {
 	startLongitude: number | null;
 }
 
-const SYNC_BATCH_LIMIT = 250;
-
-const SYNC_TABLES: SyncTableName[] = [
-	"activities",
-	"provider_activities",
-	"activities_connection",
-	"activity_laps",
-	"gears",
-	"provider_gears",
-	"gears_connection",
-	"activity_gears",
-	"inbody",
-];
-
-type SyncSessionStatus = "started" | "completed" | "failed";
-
-type SyncTableName =
-	| "activities"
-	| "provider_activities"
-	| "activities_connection"
-	| "activity_laps"
-	| "gears"
-	| "provider_gears"
-	| "gears_connection"
-	| "activity_gears"
-	| "inbody";
-
-interface ISyncStartData {
-	syncSessionId: string;
-	allowedTables: SyncTableName[];
-	batchLimit: number;
-	status: "started";
-	startedAt: string;
-}
-
-interface ISyncPushData {
-	syncSessionId: string;
-	table: SyncTableName;
-	batchIndex: number;
-	processed: number;
-	totalRows: number;
-}
-
-interface ISyncPullData {
-	syncSessionId: string;
-	table: SyncTableName;
-	rows: Record<string, unknown>[];
-	nextOffset: number;
-	hasMore: boolean;
-}
-
-interface ISyncStatusData {
-	id: string;
-	userId: string;
-	clientId: string;
-	schemaVersion: string;
-	status: SyncSessionStatus;
-	lastTable: SyncTableName | null;
-	lastBatchIndex: number;
-	totalRows: number;
-	startedAt: string;
-	completedAt: string | null;
-	error: string | null;
-}
-
 interface IResolvedAppUserData {
 	userId: string;
 	email: string | null;
 	displayName: string | null;
 	created: boolean;
 }
-
-const syncTableSet = new Set<string>(SYNC_TABLES);
 
 function normalizeMetadata(
 	type: string,
@@ -431,25 +350,12 @@ export class Db {
 		return new Date().toISOString();
 	}
 
-	private async _getLatestSyncUserId(): Promise<string | null> {
-		const state = await this._client
-			.select({ userId: syncState.userId })
-			.from(syncState)
-			.orderBy(desc(syncState.updatedAt))
-			.limit(1)
-			.then((rows) => rows[0]);
-		return state?.userId ?? null;
-	}
-
 	private async _buildSyncMetadata(params?: {
 		userId?: string | null;
 		deletedAt?: string | null;
 	}) {
 		return {
-			userId:
-				params && "userId" in params
-					? (params.userId ?? null)
-					: await this._getLatestSyncUserId(),
+			userId: params?.userId ?? null,
 			updatedAt: this._nowIso(),
 			deletedAt: params?.deletedAt ?? null,
 		};
@@ -1518,11 +1424,9 @@ export class Db {
 	deleteActivity(activityId: string) {
 		return this._client.transaction(async (tx) => {
 			const deletedAt = this._nowIso();
-			const userId = await this._getLatestSyncUserId();
 			await tx
 				.update(activityGears)
 				.set({
-					userId,
 					updatedAt: deletedAt,
 					deletedAt,
 				})
@@ -1530,7 +1434,6 @@ export class Db {
 			await tx
 				.update(activityLaps)
 				.set({
-					userId,
 					updatedAt: deletedAt,
 					deletedAt,
 				})
@@ -1543,7 +1446,6 @@ export class Db {
 			await tx
 				.update(activitiesConnection)
 				.set({
-					userId,
 					updatedAt: deletedAt,
 					deletedAt,
 				})
@@ -1551,7 +1453,6 @@ export class Db {
 			await tx
 				.update(activities)
 				.set({
-					userId,
 					updatedAt: deletedAt,
 					deletedAt,
 				})
@@ -2046,11 +1947,9 @@ export class Db {
 
 	async unlinkActivityGear(activityId: string, gearId: string) {
 		const deletedAt = this._nowIso();
-		const userId = await this._getLatestSyncUserId();
 		return this._client
 			.update(activityGears)
 			.set({
-				userId,
 				updatedAt: deletedAt,
 				deletedAt,
 			})
@@ -2111,11 +2010,9 @@ export class Db {
 
 		await this._client.transaction(async (tx) => {
 			const deletedAt = this._nowIso();
-			const userId = await this._getLatestSyncUserId();
 			await tx
 				.update(gearsConnection)
 				.set({
-					userId,
 					updatedAt: deletedAt,
 					deletedAt,
 				})
@@ -2128,7 +2025,6 @@ export class Db {
 			await tx
 				.update(providerGears)
 				.set({
-					userId,
 					updatedAt: deletedAt,
 					deletedAt,
 				})
@@ -2265,11 +2161,9 @@ export class Db {
 		providerActivityId: string,
 	) {
 		const deletedAt = this._nowIso();
-		const userId = await this._getLatestSyncUserId();
 		return this._client
 			.update(activitiesConnection)
 			.set({
-				userId,
 				updatedAt: deletedAt,
 				deletedAt,
 			})
@@ -2454,967 +2348,6 @@ export class Db {
 		}
 
 		return updated as IInbodyData;
-	}
-
-	getSyncTables(): SyncTableName[] {
-		return [...SYNC_TABLES];
-	}
-
-	getSyncBatchLimit(): number {
-		return SYNC_BATCH_LIMIT;
-	}
-
-	async exportSyncRows(params: {
-		table: SyncTableName;
-		limit?: number;
-		offset?: number;
-		updatedAfter?: string;
-		userId?: string;
-		// Server pulls: compare against when the server last changed the row,
-		// not the editing device's clock (see _changedAfter).
-		byServerTime?: boolean;
-	}): Promise<Record<string, unknown>[]> {
-		const limit = Math.max(1, Math.min(params.limit ?? SYNC_BATCH_LIMIT, 1000));
-		const offset = Math.max(0, params.offset ?? 0);
-		const updatedAfter = params.updatedAfter;
-
-		switch (params.table) {
-			case "activities": {
-				const conditions = [
-					updatedAfter
-						? this._changedAfter(activities, updatedAfter, params.byServerTime)
-						: undefined,
-					params.userId ? eq(activities.userId, params.userId) : undefined,
-				].filter((condition) => condition !== undefined);
-				const where = conditions.length > 0 ? and(...conditions) : undefined;
-				const query = this._client
-					.select()
-					.from(activities)
-					.orderBy(asc(activities.id));
-				return (where ? query.where(where) : query).limit(limit).offset(offset);
-			}
-			case "provider_activities": {
-				const conditions = [
-					updatedAfter
-						? this._changedAfter(
-								providerActivities,
-								updatedAfter,
-								params.byServerTime,
-							)
-						: undefined,
-					params.userId
-						? eq(providerActivities.userId, params.userId)
-						: undefined,
-				].filter((condition) => condition !== undefined);
-				const where = conditions.length > 0 ? and(...conditions) : undefined;
-				const query = this._client
-					.select()
-					.from(providerActivities)
-					.orderBy(asc(providerActivities.id));
-				return (where ? query.where(where) : query).limit(limit).offset(offset);
-			}
-			case "activities_connection": {
-				const conditions = [
-					updatedAfter
-						? this._changedAfter(
-								activitiesConnection,
-								updatedAfter,
-								params.byServerTime,
-							)
-						: undefined,
-					params.userId
-						? eq(activitiesConnection.userId, params.userId)
-						: undefined,
-				].filter((condition) => condition !== undefined);
-				const where = conditions.length > 0 ? and(...conditions) : undefined;
-				const query = this._client
-					.select()
-					.from(activitiesConnection)
-					.orderBy(
-						asc(activitiesConnection.activityId),
-						asc(activitiesConnection.providerActivityId),
-					);
-				return (where ? query.where(where) : query).limit(limit).offset(offset);
-			}
-			case "activity_laps": {
-				const conditions = [
-					updatedAfter
-						? this._changedAfter(
-								activityLaps,
-								updatedAfter,
-								params.byServerTime,
-							)
-						: undefined,
-					params.userId ? eq(activityLaps.userId, params.userId) : undefined,
-				].filter((condition) => condition !== undefined);
-				const where = conditions.length > 0 ? and(...conditions) : undefined;
-				const query = this._client
-					.select()
-					.from(activityLaps)
-					.orderBy(asc(activityLaps.activityId), asc(activityLaps.lapNumber));
-				return (where ? query.where(where) : query).limit(limit).offset(offset);
-			}
-			case "gears": {
-				const conditions = [
-					updatedAfter
-						? this._changedAfter(gears, updatedAfter, params.byServerTime)
-						: undefined,
-					params.userId ? eq(gears.userId, params.userId) : undefined,
-				].filter((condition) => condition !== undefined);
-				const where = conditions.length > 0 ? and(...conditions) : undefined;
-				const query = this._client.select().from(gears).orderBy(asc(gears.id));
-				return (where ? query.where(where) : query).limit(limit).offset(offset);
-			}
-			case "provider_gears": {
-				const conditions = [
-					updatedAfter
-						? this._changedAfter(
-								providerGears,
-								updatedAfter,
-								params.byServerTime,
-							)
-						: undefined,
-					params.userId ? eq(providerGears.userId, params.userId) : undefined,
-				].filter((condition) => condition !== undefined);
-				const where = conditions.length > 0 ? and(...conditions) : undefined;
-				const query = this._client
-					.select()
-					.from(providerGears)
-					.orderBy(asc(providerGears.id));
-				return (where ? query.where(where) : query).limit(limit).offset(offset);
-			}
-			case "gears_connection": {
-				const conditions = [
-					updatedAfter
-						? this._changedAfter(
-								gearsConnection,
-								updatedAfter,
-								params.byServerTime,
-							)
-						: undefined,
-					params.userId ? eq(gearsConnection.userId, params.userId) : undefined,
-				].filter((condition) => condition !== undefined);
-				const where = conditions.length > 0 ? and(...conditions) : undefined;
-				const query = this._client
-					.select()
-					.from(gearsConnection)
-					.orderBy(
-						asc(gearsConnection.gearId),
-						asc(gearsConnection.providerGearId),
-					);
-				return (where ? query.where(where) : query).limit(limit).offset(offset);
-			}
-			case "activity_gears": {
-				const conditions = [
-					updatedAfter
-						? this._changedAfter(
-								activityGears,
-								updatedAfter,
-								params.byServerTime,
-							)
-						: undefined,
-					params.userId ? eq(activityGears.userId, params.userId) : undefined,
-				].filter((condition) => condition !== undefined);
-				const where = conditions.length > 0 ? and(...conditions) : undefined;
-				const query = this._client
-					.select()
-					.from(activityGears)
-					.orderBy(asc(activityGears.activityId), asc(activityGears.gearId));
-				return (where ? query.where(where) : query).limit(limit).offset(offset);
-			}
-			case "inbody": {
-				const conditions = [
-					updatedAfter
-						? this._changedAfter(inbody, updatedAfter, params.byServerTime)
-						: undefined,
-					params.userId ? eq(inbody.userId, params.userId) : undefined,
-				].filter((condition) => condition !== undefined);
-				const where = conditions.length > 0 ? and(...conditions) : undefined;
-				const query = this._client
-					.select()
-					.from(inbody)
-					.orderBy(asc(inbody.id));
-				return (where ? query.where(where) : query).limit(limit).offset(offset);
-			}
-		}
-
-		throw new Error("Unsupported sync table");
-	}
-
-	async pullSyncRows(params: {
-		userId: string;
-		syncSessionId: string;
-		table: SyncTableName;
-		limit?: number;
-		offset?: number;
-		updatedAfter?: string;
-	}): Promise<ISyncPullData> {
-		if (!syncTableSet.has(params.table)) {
-			throw new Error("Unsupported sync table");
-		}
-
-		const session = await this._client
-			.select()
-			.from(syncSessions)
-			.where(
-				and(
-					eq(syncSessions.id, params.syncSessionId),
-					eq(syncSessions.userId, params.userId),
-				),
-			)
-			.limit(1)
-			.then((rows) => rows[0]);
-
-		if (!session) {
-			throw new Error("Sync session not found");
-		}
-
-		if (
-			params.limit !== undefined &&
-			(!Number.isInteger(params.limit) || params.limit < 1)
-		) {
-			throw new Error("Invalid sync limit");
-		}
-		if (
-			params.offset !== undefined &&
-			(!Number.isInteger(params.offset) || params.offset < 0)
-		) {
-			throw new Error("Invalid sync offset");
-		}
-		if (
-			params.updatedAfter !== undefined &&
-			typeof params.updatedAfter !== "string"
-		) {
-			throw new Error("Invalid sync updatedAfter");
-		}
-		const normalizedLimit = Math.min(
-			params.limit ?? SYNC_BATCH_LIMIT,
-			SYNC_BATCH_LIMIT,
-		);
-		const normalizedOffset = params.offset ?? 0;
-		const rows = await this.exportSyncRows({
-			table: params.table,
-			limit: normalizedLimit,
-			offset: normalizedOffset,
-			updatedAfter: params.updatedAfter || undefined,
-			userId: params.userId,
-			byServerTime: true,
-		});
-
-		return {
-			syncSessionId: params.syncSessionId,
-			table: params.table,
-			rows,
-			nextOffset: normalizedOffset + rows.length,
-			hasMore: rows.length === normalizedLimit,
-		};
-	}
-
-	async applySyncRows(params: {
-		table: SyncTableName;
-		rows: Record<string, unknown>[];
-		userId?: string;
-	}): Promise<number> {
-		if (!syncTableSet.has(params.table)) {
-			throw new Error("Unsupported sync table");
-		}
-		if (!Array.isArray(params.rows)) {
-			throw new Error("Sync rows must be an array");
-		}
-		if (params.rows.length > 1000) {
-			throw new Error("Sync apply batch exceeds limit of 1000 rows");
-		}
-		if (
-			params.rows.some(
-				(row) => !row || typeof row !== "object" || Array.isArray(row),
-			)
-		) {
-			throw new Error("Sync rows must contain plain objects");
-		}
-		if (params.rows.length === 0) {
-			return 0;
-		}
-
-		const normalizedRows = params.rows.map((row) => ({
-			...row,
-			...(params.userId ? { userId: params.userId } : {}),
-			updatedAt:
-				typeof row.updatedAt === "string" && row.updatedAt
-					? row.updatedAt
-					: this._nowIso(),
-			deletedAt:
-				"deletedAt" in row && typeof row.deletedAt !== "undefined"
-					? row.deletedAt
-					: null,
-		}));
-
-		await this._client.transaction(async (tx) => {
-			await this._applySyncRows(tx, params.table, normalizedRows);
-		});
-
-		return normalizedRows.length;
-	}
-
-	async getSyncState(params: {
-		userId: string;
-	}): Promise<ISyncStateData | null> {
-		const state = await this._client
-			.select()
-			.from(syncState)
-			.where(eq(syncState.userId, params.userId))
-			.limit(1)
-			.then((rows) => rows[0]);
-
-		return (state as ISyncStateData | undefined) ?? null;
-	}
-
-	async upsertSyncState(params: {
-		userId: string;
-		lastSyncSessionId?: string | null;
-		lastSchemaVersion?: string | null;
-		lastSyncedAt?: string | null;
-		lastPushCompletedAt?: string | null;
-		lastPullCompletedAt?: string | null;
-	}): Promise<ISyncStateData> {
-		const updatedAt = new Date().toISOString();
-		const values = {
-			userId: params.userId,
-			lastSyncSessionId: params.lastSyncSessionId ?? null,
-			lastSchemaVersion: params.lastSchemaVersion ?? null,
-			lastSyncedAt: params.lastSyncedAt ?? null,
-			lastPushCompletedAt: params.lastPushCompletedAt ?? null,
-			lastPullCompletedAt: params.lastPullCompletedAt ?? null,
-			updatedAt,
-		};
-
-		await this._client
-			.insert(syncState)
-			.values(values)
-			.onConflictDoUpdate({
-				target: syncState.userId,
-				set: {
-					lastSyncSessionId: values.lastSyncSessionId,
-					lastSchemaVersion: values.lastSchemaVersion,
-					lastSyncedAt: values.lastSyncedAt,
-					lastPushCompletedAt: values.lastPushCompletedAt,
-					lastPullCompletedAt: values.lastPullCompletedAt,
-					updatedAt: values.updatedAt,
-				},
-			});
-
-		const state = await this.getSyncState({ userId: params.userId });
-		if (!state) {
-			throw new Error("Failed to persist sync state");
-		}
-		return state;
-	}
-
-	async createSyncSession(params: {
-		userId: string;
-		clientId?: string;
-		schemaVersion?: string;
-	}): Promise<ISyncStartData> {
-		const syncSessionId = uuidv7();
-		const startedAt = this._nowIso();
-		await this._client.insert(syncSessions).values({
-			id: syncSessionId,
-			userId: params.userId,
-			clientId: params.clientId ?? "",
-			schemaVersion: params.schemaVersion ?? "",
-			status: "started",
-			startedAt,
-		});
-
-		return {
-			syncSessionId,
-			allowedTables: this.getSyncTables(),
-			batchLimit: this.getSyncBatchLimit(),
-			status: "started",
-			// Clients use this as the watermark for their next delta pull, so
-			// rows written on the server during this session are not skipped.
-			startedAt,
-		};
-	}
-
-	async getSyncSessionStatus(params: {
-		userId: string;
-		syncSessionId: string;
-	}): Promise<ISyncStatusData> {
-		const session = await this._client
-			.select()
-			.from(syncSessions)
-			.where(
-				and(
-					eq(syncSessions.id, params.syncSessionId),
-					eq(syncSessions.userId, params.userId),
-				),
-			)
-			.limit(1)
-			.then((rows) => rows[0]);
-
-		if (!session) {
-			throw new Error("Sync session not found");
-		}
-
-		return session as ISyncStatusData;
-	}
-
-	async pushSyncRows(params: {
-		userId: string;
-		syncSessionId: string;
-		table: SyncTableName;
-		batchIndex: number;
-		rows: Record<string, unknown>[];
-	}): Promise<ISyncPushData> {
-		if (!syncTableSet.has(params.table)) {
-			throw new Error("Unsupported sync table");
-		}
-		if (!Number.isInteger(params.batchIndex) || params.batchIndex < 0) {
-			throw new Error("Invalid sync batch index");
-		}
-		if (!Array.isArray(params.rows)) {
-			throw new Error("Sync rows must be an array");
-		}
-		if (params.rows.length > SYNC_BATCH_LIMIT) {
-			throw new Error(
-				`Sync batch exceeds limit of ${SYNC_BATCH_LIMIT} rows for a single request`,
-			);
-		}
-		if (
-			params.rows.some(
-				(row) => !row || typeof row !== "object" || Array.isArray(row),
-			)
-		) {
-			throw new Error("Sync rows must contain plain objects");
-		}
-
-		const receivedAt = this._nowIso();
-		const normalizedRows = params.rows.map((row) => ({
-			...row,
-			userId: params.userId,
-			serverUpdatedAt: receivedAt,
-			updatedAt:
-				typeof row.updatedAt === "string" && row.updatedAt
-					? row.updatedAt
-					: this._nowIso(),
-			deletedAt:
-				"deletedAt" in row && typeof row.deletedAt !== "undefined"
-					? row.deletedAt
-					: null,
-		}));
-
-		try {
-			return await this._client.transaction(async (tx) => {
-				const session = await tx
-					.select()
-					.from(syncSessions)
-					.where(
-						and(
-							eq(syncSessions.id, params.syncSessionId),
-							eq(syncSessions.userId, params.userId),
-						),
-					)
-					.limit(1)
-					.then((rows) => rows[0]);
-
-				if (!session) {
-					throw new Error("Sync session not found");
-				}
-				if (session.status === "completed") {
-					throw new Error("Sync session is already completed");
-				}
-
-				await this._assertSyncRowsOwnedByUser(
-					tx,
-					params.table,
-					normalizedRows,
-					params.userId,
-				);
-				await this._applySyncRows(tx, params.table, normalizedRows);
-
-				const totalRows = session.totalRows + normalizedRows.length;
-				await tx
-					.update(syncSessions)
-					.set({
-						status: "started",
-						lastTable: params.table,
-						lastBatchIndex: params.batchIndex,
-						totalRows,
-						error: null,
-					})
-					.where(eq(syncSessions.id, params.syncSessionId));
-
-				return {
-					syncSessionId: params.syncSessionId,
-					table: params.table,
-					batchIndex: params.batchIndex,
-					processed: normalizedRows.length,
-					totalRows,
-				};
-			});
-		} catch (error) {
-			// Only an in-progress session can fail; a completed one keeps its state.
-			await this._client
-				.update(syncSessions)
-				.set({
-					status: "failed",
-					lastTable: params.table,
-					lastBatchIndex: params.batchIndex,
-					error: (error as Error).message,
-				})
-				.where(
-					and(
-						eq(syncSessions.id, params.syncSessionId),
-						eq(syncSessions.userId, params.userId),
-						eq(syncSessions.status, "started"),
-					),
-				);
-			throw error;
-		}
-	}
-
-	async finishSyncSession(params: {
-		userId: string;
-		syncSessionId: string;
-		error?: string | null;
-	}): Promise<ISyncStatusData> {
-		const session = await this.getSyncSessionStatus(params);
-		const completedAt = this._nowIso();
-		const sessionCondition = and(
-			eq(syncSessions.id, params.syncSessionId),
-			eq(syncSessions.userId, params.userId),
-		);
-
-		if (params.error) {
-			// The client aborted: record why, keep lastTable/lastBatchIndex.
-			// Only an in-progress session can fail; a finished one keeps its state.
-			await this._client
-				.update(syncSessions)
-				.set({ status: "failed", completedAt, error: params.error })
-				.where(and(sessionCondition, eq(syncSessions.status, "started")));
-			return this.getSyncSessionStatus(params);
-		}
-
-		if (session.status === "failed") {
-			throw new Error(
-				`Sync session failed: ${session.error ?? "unknown error"}`,
-			);
-		}
-
-		if (session.status === "started") {
-			await this._client
-				.update(syncSessions)
-				.set({ status: "completed", completedAt, error: null })
-				.where(and(sessionCondition, eq(syncSessions.status, "started")));
-		}
-
-		return this.getSyncSessionStatus(params);
-	}
-
-	// A pushed row keeps its device's updated_at (last writer wins), which can be
-	// older than another device's pull cursor (server time). Pulls therefore use
-	// the later of updated_at and server_updated_at, the time the server
-	// received the push. Rows the server writes itself have a server updated_at.
-	private _changedAfter(
-		table: { updatedAt: SQLiteColumn; serverUpdatedAt: SQLiteColumn },
-		after: string,
-		byServerTime?: boolean,
-	) {
-		if (!byServerTime) {
-			return gt(table.updatedAt, after);
-		}
-		return sql`(CASE WHEN ${table.serverUpdatedAt} > ${table.updatedAt} THEN ${table.serverUpdatedAt} ELSE ${table.updatedAt} END) > ${after}`;
-	}
-
-	// A sync upsert may create rows, update rows nobody owns yet, or update the
-	// caller's own rows; it must never move a row from one user to another.
-	// It also never replaces a row with an older version (last writer wins by
-	// updated_at), so a stale push or pull cannot undo a newer edit.
-	private _syncUpsertGuard(table: {
-		userId: SQLiteColumn;
-		updatedAt: SQLiteColumn;
-	}) {
-		return sql`(${table.userId} IS NULL OR ${table.userId} = excluded.user_id) AND (${table.updatedAt} IS NULL OR excluded.updated_at >= ${table.updatedAt})`;
-	}
-
-	// Primary key columns of each sync table, plus the parent rows (by `id`)
-	// that its foreign keys point at. Both are used for ownership checks.
-	private _syncRowKeyColumns(table: SyncTableName): {
-		table: SQLiteTable;
-		keys: string[];
-		parents: Array<{ key: string; table: SQLiteTable }>;
-	} {
-		switch (table) {
-			case "activities":
-				return { table: activities, keys: ["id"], parents: [] };
-			case "provider_activities":
-				return { table: providerActivities, keys: ["id"], parents: [] };
-			case "activities_connection":
-				return {
-					table: activitiesConnection,
-					keys: ["activityId", "providerActivityId"],
-					parents: [
-						{ key: "activityId", table: activities },
-						{ key: "providerActivityId", table: providerActivities },
-					],
-				};
-			case "activity_laps":
-				return {
-					table: activityLaps,
-					keys: ["id"],
-					parents: [{ key: "activityId", table: activities }],
-				};
-			case "gears":
-				return { table: gears, keys: ["id"], parents: [] };
-			case "provider_gears":
-				return { table: providerGears, keys: ["id"], parents: [] };
-			case "gears_connection":
-				return {
-					table: gearsConnection,
-					keys: ["gearId", "providerGearId"],
-					parents: [
-						{ key: "gearId", table: gears },
-						{ key: "providerGearId", table: providerGears },
-					],
-				};
-			case "activity_gears":
-				return {
-					table: activityGears,
-					keys: ["gearId", "activityId"],
-					parents: [
-						{ key: "gearId", table: gears },
-						{ key: "activityId", table: activities },
-					],
-				};
-			case "inbody":
-				return { table: inbody, keys: ["id"], parents: [] };
-		}
-	}
-
-	private async _countRowsOwnedByOthers(
-		tx: Pick<DbClient, "select">,
-		table: SQLiteTable,
-		condition: SQL | undefined,
-		userId: string,
-	) {
-		const userColumn = (table as unknown as Record<string, SQLiteColumn>)
-			.userId as SQLiteColumn;
-		const rows = await tx
-			.select({ count: count() })
-			.from(table)
-			.where(and(condition, isNotNull(userColumn), ne(userColumn, userId)));
-		return Number(rows[0]?.count ?? 0);
-	}
-
-	// Rejects a sync batch that targets rows already owned by a different user,
-	// or that references parent rows (activities, gears, provider rows) owned
-	// by a different user.
-	private async _assertSyncRowsOwnedByUser(
-		tx: Pick<DbClient, "select">,
-		table: SyncTableName,
-		rows: Record<string, unknown>[],
-		userId: string,
-	) {
-		const { table: schema, keys, parents } = this._syncRowKeyColumns(table);
-		const columns = schema as unknown as Record<string, SQLiteColumn>;
-		const keyed = rows.filter((row) =>
-			keys.every((key) => row[key] !== undefined && row[key] !== null),
-		);
-		if (keyed.length > 0) {
-			const keyCondition =
-				keys.length === 1
-					? inArray(
-							columns[keys[0] as string] as SQLiteColumn,
-							keyed.map((row) => row[keys[0] as string]),
-						)
-					: or(
-							...keyed.map((row) =>
-								and(
-									...keys.map((key) =>
-										eq(columns[key] as SQLiteColumn, row[key]),
-									),
-								),
-							),
-						);
-			const total = await this._countRowsOwnedByOthers(
-				tx,
-				schema,
-				keyCondition,
-				userId,
-			);
-			if (total > 0) {
-				throw new Error(
-					`Sync rows belong to another user: ${total} row(s) in ${table}`,
-				);
-			}
-		}
-
-		for (const parent of parents) {
-			const parentIds = [
-				...new Set(
-					rows
-						.map((row) => row[parent.key])
-						.filter(
-							(value): value is string =>
-								typeof value === "string" && value.length > 0,
-						),
-				),
-			];
-			if (parentIds.length === 0) continue;
-			const parentColumns = parent.table as unknown as Record<
-				string,
-				SQLiteColumn
-			>;
-			const total = await this._countRowsOwnedByOthers(
-				tx,
-				parent.table,
-				inArray(parentColumns.id as SQLiteColumn, parentIds),
-				userId,
-			);
-			if (total > 0) {
-				throw new Error(
-					`Sync rows reference rows owned by another user: ${total} row(s) via ${table}.${parent.key}`,
-				);
-			}
-		}
-	}
-
-	private async _applySyncRows(
-		tx: {
-			insert: DbClient["insert"];
-		},
-		table: SyncTableName,
-		rows: Record<string, unknown>[],
-	): Promise<void> {
-		switch (table) {
-			case "activities": {
-				const values = rows as Array<typeof activities.$inferInsert>;
-				if (values.length === 0) return;
-				await tx
-					.insert(activities)
-					.values(values)
-					.onConflictDoUpdate({
-						setWhere: this._syncUpsertGuard(activities),
-						target: activities.id,
-						set: {
-							name: sql`excluded.name`,
-							timestamp: sql`excluded.timestamp`,
-							timezone: sql`excluded.timezone`,
-							distance: sql`excluded.distance`,
-							duration: sql`excluded.duration`,
-							manufacturer: sql`excluded.manufacturer`,
-							device: sql`excluded.device`,
-							locationName: sql`excluded.location_name`,
-							locationCountry: sql`excluded.location_country`,
-							type: sql`excluded.type`,
-							subtype: sql`excluded.subtype`,
-							notes: sql`excluded.notes`,
-							insight: sql`excluded.insight`,
-							description: sql`excluded.description`,
-							metadata: sql`excluded.metadata`,
-							isEvent: sql`excluded.is_event`,
-							startLatitude: sql`excluded.start_latitude`,
-							startLongitude: sql`excluded.start_longitude`,
-							userId: sql`excluded.user_id`,
-							updatedAt: sql`excluded.updated_at`,
-							deletedAt: sql`excluded.deleted_at`,
-							serverUpdatedAt: sql`excluded.server_updated_at`,
-						},
-					});
-				return;
-			}
-			case "provider_activities": {
-				const values = rows as Array<typeof providerActivities.$inferInsert>;
-				if (values.length === 0) return;
-				await tx
-					.insert(providerActivities)
-					.values(values)
-					.onConflictDoUpdate({
-						setWhere: this._syncUpsertGuard(providerActivities),
-						target: providerActivities.id,
-						set: {
-							provider: sql`excluded.provider`,
-							timestamp: sql`excluded.timestamp`,
-							original: sql`excluded.original`,
-							data: sql`excluded.data`,
-							userId: sql`excluded.user_id`,
-							updatedAt: sql`excluded.updated_at`,
-							deletedAt: sql`excluded.deleted_at`,
-							serverUpdatedAt: sql`excluded.server_updated_at`,
-						},
-					});
-				return;
-			}
-			case "activities_connection": {
-				const values = rows as Array<typeof activitiesConnection.$inferInsert>;
-				if (values.length === 0) return;
-				await tx
-					.insert(activitiesConnection)
-					.values(values)
-					.onConflictDoUpdate({
-						setWhere: this._syncUpsertGuard(activitiesConnection),
-						target: [
-							activitiesConnection.activityId,
-							activitiesConnection.providerActivityId,
-						],
-						set: {
-							userId: sql`excluded.user_id`,
-							updatedAt: sql`excluded.updated_at`,
-							deletedAt: sql`excluded.deleted_at`,
-							serverUpdatedAt: sql`excluded.server_updated_at`,
-						},
-					});
-				return;
-			}
-			case "activity_laps": {
-				const values = rows as Array<typeof activityLaps.$inferInsert>;
-				if (values.length === 0) return;
-				await tx
-					.insert(activityLaps)
-					.values(values)
-					.onConflictDoUpdate({
-						setWhere: this._syncUpsertGuard(activityLaps),
-						target: activityLaps.id,
-						set: {
-							activityId: sql`excluded.activity_id`,
-							lapNumber: sql`excluded.lap_number`,
-							identifier: sql`excluded.identifier`,
-							distance: sql`excluded.distance`,
-							elapsedTime: sql`excluded.elapsed_time`,
-							movingTime: sql`excluded.moving_time`,
-							averageHeartRate: sql`excluded.average_heart_rate`,
-							maximumHeartRate: sql`excluded.maximum_heart_rate`,
-							userId: sql`excluded.user_id`,
-							updatedAt: sql`excluded.updated_at`,
-							deletedAt: sql`excluded.deleted_at`,
-							serverUpdatedAt: sql`excluded.server_updated_at`,
-						},
-					});
-				return;
-			}
-			case "gears": {
-				const values = rows as Array<typeof gears.$inferInsert>;
-				if (values.length === 0) return;
-				await tx
-					.insert(gears)
-					.values(values)
-					.onConflictDoUpdate({
-						setWhere: this._syncUpsertGuard(gears),
-						target: gears.id,
-						set: {
-							name: sql`excluded.name`,
-							code: sql`excluded.code`,
-							brand: sql`excluded.brand`,
-							type: sql`excluded.type`,
-							dateBegin: sql`excluded.date_begin`,
-							dateEnd: sql`excluded.date_end`,
-							maximumDistance: sql`excluded.maximum_distance`,
-							userId: sql`excluded.user_id`,
-							updatedAt: sql`excluded.updated_at`,
-							deletedAt: sql`excluded.deleted_at`,
-							serverUpdatedAt: sql`excluded.server_updated_at`,
-						},
-					});
-				return;
-			}
-			case "provider_gears": {
-				const values = rows as Array<typeof providerGears.$inferInsert>;
-				if (values.length === 0) return;
-				await tx
-					.insert(providerGears)
-					.values(values)
-					.onConflictDoUpdate({
-						setWhere: this._syncUpsertGuard(providerGears),
-						target: providerGears.id,
-						set: {
-							provider: sql`excluded.provider`,
-							providerId: sql`excluded.provider_id`,
-							data: sql`excluded.data`,
-							userId: sql`excluded.user_id`,
-							updatedAt: sql`excluded.updated_at`,
-							deletedAt: sql`excluded.deleted_at`,
-							serverUpdatedAt: sql`excluded.server_updated_at`,
-						},
-					});
-				return;
-			}
-			case "gears_connection": {
-				const values = rows as Array<typeof gearsConnection.$inferInsert>;
-				if (values.length === 0) return;
-				await tx
-					.insert(gearsConnection)
-					.values(values)
-					.onConflictDoUpdate({
-						setWhere: this._syncUpsertGuard(gearsConnection),
-						target: [gearsConnection.gearId, gearsConnection.providerGearId],
-						set: {
-							userId: sql`excluded.user_id`,
-							updatedAt: sql`excluded.updated_at`,
-							deletedAt: sql`excluded.deleted_at`,
-							serverUpdatedAt: sql`excluded.server_updated_at`,
-						},
-					});
-				return;
-			}
-			case "activity_gears": {
-				const values = rows as Array<typeof activityGears.$inferInsert>;
-				if (values.length === 0) return;
-				await tx
-					.insert(activityGears)
-					.values(values)
-					.onConflictDoUpdate({
-						setWhere: this._syncUpsertGuard(activityGears),
-						target: [activityGears.gearId, activityGears.activityId],
-						set: {
-							userId: sql`excluded.user_id`,
-							updatedAt: sql`excluded.updated_at`,
-							deletedAt: sql`excluded.deleted_at`,
-							serverUpdatedAt: sql`excluded.server_updated_at`,
-						},
-					});
-				return;
-			}
-			case "inbody": {
-				const values = rows as Array<typeof inbody.$inferInsert>;
-				if (values.length === 0) return;
-				await tx
-					.insert(inbody)
-					.values(values)
-					.onConflictDoUpdate({
-						setWhere: this._syncUpsertGuard(inbody),
-						target: inbody.id,
-						set: {
-							weight: sql`excluded.weight`,
-							muscleMass: sql`excluded.muscle_mass`,
-							bodyFatMass: sql`excluded.body_fat_mass`,
-							bmi: sql`excluded.bmi`,
-							percentageBodyFat: sql`excluded.percentage_body_fat`,
-							leanCore: sql`excluded.lean_core`,
-							leanLeftArm: sql`excluded.lean_left_arm`,
-							leanRightArm: sql`excluded.lean_right_arm`,
-							leanLeftLeg: sql`excluded.lean_left_leg`,
-							leanRightLeg: sql`excluded.lean_right_leg`,
-							fatCore: sql`excluded.fat_core`,
-							fatLeftArm: sql`excluded.fat_left_arm`,
-							fatRightArm: sql`excluded.fat_right_arm`,
-							fatLeftLeg: sql`excluded.fat_left_leg`,
-							fatRightLeg: sql`excluded.fat_right_leg`,
-							compositionBodyWater: sql`excluded.composition_body_water`,
-							compositionProtein: sql`excluded.composition_protein`,
-							compositionMinerals: sql`excluded.composition_minerals`,
-							compositionBodyFat: sql`excluded.composition_body_fat`,
-							type: sql`excluded.type`,
-							date: sql`excluded.date`,
-							createdAt: sql`excluded.created_at`,
-							userId: sql`excluded.user_id`,
-							updatedAt: sql`excluded.updated_at`,
-							deletedAt: sql`excluded.deleted_at`,
-							serverUpdatedAt: sql`excluded.server_updated_at`,
-						},
-					});
-				return;
-			}
-		}
 	}
 
 	getProfileToken(provider: Providers, externalId?: string) {

@@ -1,12 +1,8 @@
-import {
-	AppType,
-	type ICloudSyncStatus,
-	type StravaPushSubscription,
-} from "@repo/types";
+import { AppType, type StravaPushSubscription } from "@repo/types";
 import { cn } from "@repo/ui";
 import { Plus, RefreshCw, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-import { useDataClient, useLoading, useTheme } from "../../contexts/index.js";
+import { useDataClient, useTheme } from "../../contexts/index.js";
 import { Box } from "../Box.js";
 import { Button } from "../Button.js";
 import { SectionContainer } from "../SectionContainer.js";
@@ -14,9 +10,14 @@ import { Text } from "../Text.js";
 
 const stravaSkeletonIds = ["one", "two", "three"] as const;
 
+// Subscriptions are managed through the API, which only the webapp talks to.
 export function StravaWebhooksSection() {
-	const { client, type } = useDataClient();
-	const { setLocalLoading } = useLoading();
+	const { type } = useDataClient();
+	return type === AppType.DESKTOP ? null : <StravaWebhooks />;
+}
+
+function StravaWebhooks() {
+	const { client } = useDataClient();
 	const { isDarkMode } = useTheme();
 	const [subscriptions, setSubscriptions] = useState<StravaPushSubscription[]>(
 		[],
@@ -26,66 +27,15 @@ export function StravaWebhooksSection() {
 	const [isLoading, setIsLoading] = useState(true);
 	const [isSubmitting, setIsSubmitting] = useState(false);
 	const [isRefreshing, setIsRefreshing] = useState(false);
-	const [cloudStatus, setCloudStatus] = useState<ICloudSyncStatus | null>(null);
-	const [isCloudStatusLoading, setIsCloudStatusLoading] = useState(
-		type === AppType.DESKTOP,
-	);
-
-	const isDesktop = type === AppType.DESKTOP;
-	const canManageSubscriptions =
-		!isDesktop || Boolean(cloudStatus?.configured && cloudStatus.authenticated);
 	const hasActiveSubscription = subscriptions.length > 0;
 	const skeletonClassName = cn(
 		"animate-pulse rounded-lg",
 		isDarkMode ? "bg-gray-700/70" : "bg-gray-200",
 	);
 
-	const loadCloudStatus = useCallback(async () => {
-		if (!isDesktop) {
-			setCloudStatus(null);
-			setIsCloudStatusLoading(false);
-			return true;
-		}
-
-		setLocalLoading(true);
-		setIsCloudStatusLoading(true);
-		try {
-			const result = await client.getCloudSyncStatus();
-			if (!result.success) {
-				setError(result.error);
-				return false;
-			}
-
-			setCloudStatus(result.data);
-
-			if (!result.data.configured) {
-				setError("Cloud sync is not configured in this desktop build");
-				return false;
-			}
-
-			if (!result.data.authenticated) {
-				setError("No cloud session is available for Strava subscriptions");
-				return false;
-			}
-
-			return true;
-		} finally {
-			setIsCloudStatusLoading(false);
-			setLocalLoading(false);
-		}
-	}, [client, isDesktop, setLocalLoading]);
-
 	const loadSubscriptions = useCallback(async () => {
 		setIsLoading(true);
 		setIsRefreshing(true);
-		const canLoad = await loadCloudStatus();
-		if (!canLoad) {
-			setSubscriptions([]);
-			setIsLoading(false);
-			setIsRefreshing(false);
-			return;
-		}
-
 		setError(null);
 
 		const result = await client.getStravaSubscriptions();
@@ -97,7 +47,7 @@ export function StravaWebhooksSection() {
 
 		setIsLoading(false);
 		setIsRefreshing(false);
-	}, [client, loadCloudStatus]);
+	}, [client]);
 
 	useEffect(() => {
 		void loadSubscriptions();
@@ -107,10 +57,6 @@ export function StravaWebhooksSection() {
 		const trimmedCallbackUrl = callbackUrl.trim();
 		if (!trimmedCallbackUrl) {
 			setError("Enter a callback URL before creating a subscription.");
-			return;
-		}
-
-		if (!(await loadCloudStatus())) {
 			return;
 		}
 
@@ -127,10 +73,6 @@ export function StravaWebhooksSection() {
 	};
 
 	const handleDeleteSubscription = async (id: number) => {
-		if (!(await loadCloudStatus())) {
-			return;
-		}
-
 		setIsSubmitting(true);
 		setError(null);
 		const result = await client.deleteStravaSubscription(id);
@@ -153,13 +95,7 @@ export function StravaWebhooksSection() {
 					<Button
 						variant="ghost"
 						onClick={() => loadSubscriptions()}
-						disabled={
-							isLoading ||
-							isSubmitting ||
-							isRefreshing ||
-							isCloudStatusLoading ||
-							!canManageSubscriptions
-						}
+						disabled={isLoading || isSubmitting || isRefreshing}
 						className="rounded-lg"
 					>
 						<span className="inline-flex items-center gap-2">
@@ -226,11 +162,7 @@ export function StravaWebhooksSection() {
 								<Button
 									variant="danger"
 									onClick={() => handleDeleteSubscription(subscription.id)}
-									disabled={
-										isSubmitting ||
-										isCloudStatusLoading ||
-										!canManageSubscriptions
-									}
+									disabled={isSubmitting}
 									className="rounded-lg"
 								>
 									<span className="inline-flex items-center gap-2">
@@ -263,23 +195,9 @@ export function StravaWebhooksSection() {
 							variant="description"
 							text="Use the public API webhook endpoint that Strava should call for activity create and update events."
 						/>
-						{isDesktop && !canManageSubscriptions ? (
-							<div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-								{isCloudStatusLoading
-									? "Checking cloud session..."
-									: cloudStatus?.configured
-										? "Cloud sync requires an existing cloud session before managing Strava subscriptions."
-										: "Cloud sync must be configured in this desktop build before managing Strava subscriptions."}
-							</div>
-						) : null}
 						<Button
 							onClick={handleCreateSubscription}
-							disabled={
-								isSubmitting ||
-								isCloudStatusLoading ||
-								!canManageSubscriptions ||
-								!callbackUrl.trim()
-							}
+							disabled={isSubmitting || !callbackUrl.trim()}
 							className="rounded-lg"
 						>
 							<span className="inline-flex items-center gap-2">

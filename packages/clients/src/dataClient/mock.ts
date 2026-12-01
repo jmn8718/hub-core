@@ -7,8 +7,6 @@ import type {
 	DbActivityPopulated,
 	GearsData,
 	IActivityCreateInput,
-	ICloudSyncResult,
-	ICloudSyncStatus,
 	IConfiguredProvidersData,
 	IDailyOverviewData,
 	IDbActivityLap,
@@ -514,47 +512,6 @@ export class MockClient implements Client {
 		return {
 			success: true,
 			data: "",
-		};
-	}
-
-	async getCloudSyncStatus(): Promise<
-		ProviderSuccessResponse<{ data: ICloudSyncStatus }>
-	> {
-		return {
-			success: true,
-			data: {
-				configured: false,
-				authenticated: false,
-				email: null,
-				userId: null,
-				lastSyncedAt: null,
-				validation: null,
-			},
-		};
-	}
-
-	async signInCloud(): Promise<ProviderSuccessResponse> {
-		return {
-			success: false,
-			error: "Cloud sync is not supported in the mock client",
-		};
-	}
-
-	async syncCloud(): Promise<
-		ProviderSuccessResponse<{ data: ICloudSyncResult }>
-	> {
-		return {
-			success: false,
-			error: "Cloud sync is not supported in the mock client",
-		};
-	}
-
-	async pullCloud(): Promise<
-		ProviderSuccessResponse<{ data: ICloudSyncResult }>
-	> {
-		return {
-			success: false,
-			error: "Cloud sync is not supported in the mock client",
 		};
 	}
 

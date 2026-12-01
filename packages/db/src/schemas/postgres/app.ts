@@ -42,7 +42,6 @@ export const activities = pgTable(
 			.notNull()
 			.default(sql`CURRENT_TIMESTAMP::text`),
 		deletedAt: text("deleted_at"),
-		serverUpdatedAt: text("server_updated_at"),
 	},
 	(table) => [index("timestamp_idx").on(table.timestamp)],
 );
@@ -56,7 +55,6 @@ export const providerActivities = pgTable("provider_activities", {
 	userId: text("user_id"),
 	updatedAt: text("updated_at").notNull().default(sql`CURRENT_TIMESTAMP::text`),
 	deletedAt: text("deleted_at"),
-	serverUpdatedAt: text("server_updated_at"),
 });
 
 export const gears = pgTable("gears", {
@@ -73,7 +71,6 @@ export const gears = pgTable("gears", {
 	userId: text("user_id"),
 	updatedAt: text("updated_at").notNull().default(sql`CURRENT_TIMESTAMP::text`),
 	deletedAt: text("deleted_at"),
-	serverUpdatedAt: text("server_updated_at"),
 });
 
 export const providerGears = pgTable("provider_gears", {
@@ -86,7 +83,6 @@ export const providerGears = pgTable("provider_gears", {
 	userId: text("user_id"),
 	updatedAt: text("updated_at").notNull().default(sql`CURRENT_TIMESTAMP::text`),
 	deletedAt: text("deleted_at"),
-	serverUpdatedAt: text("server_updated_at"),
 });
 
 export const activityGears = pgTable(
@@ -103,7 +99,6 @@ export const activityGears = pgTable(
 			.notNull()
 			.default(sql`CURRENT_TIMESTAMP::text`),
 		deletedAt: text("deleted_at"),
-		serverUpdatedAt: text("server_updated_at"),
 	},
 	(table) => [
 		primaryKey({
@@ -136,7 +131,6 @@ export const activityLaps = pgTable(
 			.notNull()
 			.default(sql`CURRENT_TIMESTAMP::text`),
 		deletedAt: text("deleted_at"),
-		serverUpdatedAt: text("server_updated_at"),
 	},
 	(table) => [
 		index("activity_laps_activity_id_lap_number_idx").on(
@@ -160,7 +154,6 @@ export const activitiesConnection = pgTable(
 			.notNull()
 			.default(sql`CURRENT_TIMESTAMP::text`),
 		deletedAt: text("deleted_at"),
-		serverUpdatedAt: text("server_updated_at"),
 	},
 	(table) => [
 		primaryKey({
@@ -183,7 +176,6 @@ export const gearsConnection = pgTable(
 			.notNull()
 			.default(sql`CURRENT_TIMESTAMP::text`),
 		deletedAt: text("deleted_at"),
-		serverUpdatedAt: text("server_updated_at"),
 	},
 	(table) => [
 		primaryKey({
