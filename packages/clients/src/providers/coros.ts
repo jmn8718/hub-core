@@ -22,6 +22,7 @@ import {
 } from "@repo/types";
 import pMap from "p-map";
 import pQueue from "p-queue";
+import { makeFitFileIdUnique } from "../utils/fitFileId.js";
 import { type Client, generateActivityFilePath } from "./Client.js";
 import { Base } from "./base.js";
 
@@ -195,7 +196,7 @@ async function downloadFileToPath(fileUrl: string, filePath: string) {
 	if (bytes.byteLength === 0) {
 		throw new Error("Error downloading activity file (empty response)");
 	}
-	await writeFile(filePath, bytes);
+	await writeFile(filePath, makeFitFileIdUnique(bytes));
 }
 
 // COROS returns several lap lists per activity. Type 10 holds the workout
