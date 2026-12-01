@@ -41,3 +41,5 @@ dist/
 
 # local client cache
 apps/admin/**/*.json
+# Claude Code per-user settings
+.claude/settings.local.json
