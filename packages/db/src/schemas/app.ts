@@ -38,6 +38,7 @@ export const activities = sqliteTable(
 			.notNull()
 			.$defaultFn(() => new Date().toISOString()),
 		deletedAt: text("deleted_at"),
+		serverUpdatedAt: text("server_updated_at"),
 	},
 	(table) => [index("timestamp_idx").on(table.timestamp)],
 );
@@ -53,6 +54,7 @@ export const providerActivities = sqliteTable("provider_activities", {
 		.notNull()
 		.$defaultFn(() => new Date().toISOString()),
 	deletedAt: text("deleted_at"),
+	serverUpdatedAt: text("server_updated_at"),
 });
 
 export const gears = sqliteTable("gears", {
@@ -71,6 +73,7 @@ export const gears = sqliteTable("gears", {
 		.notNull()
 		.$defaultFn(() => new Date().toISOString()),
 	deletedAt: text("deleted_at"),
+	serverUpdatedAt: text("server_updated_at"),
 });
 
 export const providerGears = sqliteTable("provider_gears", {
@@ -85,6 +88,7 @@ export const providerGears = sqliteTable("provider_gears", {
 		.notNull()
 		.$defaultFn(() => new Date().toISOString()),
 	deletedAt: text("deleted_at"),
+	serverUpdatedAt: text("server_updated_at"),
 });
 
 export const activityGears = sqliteTable(
@@ -101,6 +105,7 @@ export const activityGears = sqliteTable(
 			.notNull()
 			.$defaultFn(() => new Date().toISOString()),
 		deletedAt: text("deleted_at"),
+		serverUpdatedAt: text("server_updated_at"),
 	},
 	(table) => [
 		primaryKey({
@@ -137,6 +142,7 @@ export const activityLaps = sqliteTable(
 			.notNull()
 			.$defaultFn(() => new Date().toISOString()),
 		deletedAt: text("deleted_at"),
+		serverUpdatedAt: text("server_updated_at"),
 	},
 	(table) => [
 		index("activity_laps_activity_id_lap_number_idx").on(
@@ -160,6 +166,7 @@ export const activitiesConnection = sqliteTable(
 			.notNull()
 			.$defaultFn(() => new Date().toISOString()),
 		deletedAt: text("deleted_at"),
+		serverUpdatedAt: text("server_updated_at"),
 	},
 	(table) => [
 		primaryKey({
@@ -186,6 +193,7 @@ export const gearsConnection = sqliteTable(
 			.notNull()
 			.$defaultFn(() => new Date().toISOString()),
 		deletedAt: text("deleted_at"),
+		serverUpdatedAt: text("server_updated_at"),
 	},
 	(table) => [
 		primaryKey({

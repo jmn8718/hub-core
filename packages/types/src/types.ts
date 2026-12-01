@@ -302,7 +302,7 @@ export type SyncTableName =
 	| "activity_gears"
 	| "inbody";
 
-export const CLOUD_SYNC_SCHEMA_VERSION = "4";
+export const CLOUD_SYNC_SCHEMA_VERSION = "5";
 
 export interface ISyncStartPayload {
 	clientId?: string;

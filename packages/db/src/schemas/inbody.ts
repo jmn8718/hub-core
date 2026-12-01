@@ -30,4 +30,5 @@ export const inbody = sqliteTable("inbody", {
 		.notNull()
 		.$defaultFn(() => new Date().toISOString()),
 	deletedAt: text("deleted_at"),
+	serverUpdatedAt: text("server_updated_at"),
 });

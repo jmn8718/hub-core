@@ -1562,42 +1562,67 @@ export class Db {
 	private async _replaceActivityLaps(params: {
 		activityId: string;
 		laps: IInsertActivityLapPayload[];
+		replace?: boolean;
 	}) {
-		const timestamp = this._nowIso();
-		await this._client
-			.update(activityLaps)
-			.set({
-				deletedAt: timestamp,
-				updatedAt: timestamp,
-			})
-			.where(
-				and(
-					eq(activityLaps.activityId, params.activityId),
-					this._activeActivityLapCondition(),
-				),
-			);
-
-		if (params.laps.length === 0) {
-			return;
+		if (!params.replace) {
+			const existing = await this._client
+				.select({ id: activityLaps.id })
+				.from(activityLaps)
+				.where(
+					and(
+						eq(activityLaps.activityId, params.activityId),
+						this._activeActivityLapCondition(),
+					),
+				)
+				.limit(1);
+			if (existing.length > 0) {
+				return;
+			}
 		}
 
+		const timestamp = this._nowIso();
 		const metadata = await this._buildSyncMetadata();
-		await this._client.insert(activityLaps).values(
-			params.laps.map((lap) => ({
-				activityId: params.activityId,
-				lapNumber: lap.lapNumber,
-				identifier: normalizeLapIdentifier(lap.identifier),
-				distance: lap.distance,
-				elapsedTime: lap.elapsedTime,
-				movingTime: lap.movingTime,
-				averageHeartRate: lap.averageHeartRate ?? null,
-				maximumHeartRate: lap.maximumHeartRate ?? null,
-				...metadata,
-			})),
-		);
+		// One transaction: a failed insert must not leave the activity lapless.
+		await this._client.transaction(async (tx) => {
+			await tx
+				.update(activityLaps)
+				.set({
+					deletedAt: timestamp,
+					updatedAt: timestamp,
+				})
+				.where(
+					and(
+						eq(activityLaps.activityId, params.activityId),
+						this._activeActivityLapCondition(),
+					),
+				);
+
+			if (params.laps.length === 0) {
+				return;
+			}
+
+			await tx.insert(activityLaps).values(
+				params.laps.map((lap) => ({
+					activityId: params.activityId,
+					lapNumber: lap.lapNumber,
+					identifier: normalizeLapIdentifier(lap.identifier),
+					distance: lap.distance,
+					elapsedTime: lap.elapsedTime,
+					movingTime: lap.movingTime,
+					averageHeartRate: lap.averageHeartRate ?? null,
+					maximumHeartRate: lap.maximumHeartRate ?? null,
+					...metadata,
+				})),
+			);
+		});
 	}
 
-	async insertActivity({ activity, laps, gears }: IInsertActivityPayload) {
+	async insertActivity({
+		activity,
+		laps,
+		gears,
+		replaceLaps,
+	}: IInsertActivityPayload) {
 		let activityId = "";
 		const providerActivity = activity.providerActivity;
 		const hasMissingLocation =
@@ -1649,6 +1674,7 @@ export class Db {
 						await this._replaceActivityLaps({
 							activityId: existingConnection[0].activityId,
 							laps,
+							replace: replaceLaps,
 						});
 					}
 					console.log(
@@ -1817,6 +1843,7 @@ export class Db {
 			await this._replaceActivityLaps({
 				activityId,
 				laps,
+				replace: replaceLaps,
 			});
 		}
 		if (gears && gears.length > 0) {
@@ -2443,6 +2470,9 @@ export class Db {
 		offset?: number;
 		updatedAfter?: string;
 		userId?: string;
+		// Server pulls: compare against when the server last changed the row,
+		// not the editing device's clock (see _changedAfter).
+		byServerTime?: boolean;
 	}): Promise<Record<string, unknown>[]> {
 		const limit = Math.max(1, Math.min(params.limit ?? SYNC_BATCH_LIMIT, 1000));
 		const offset = Math.max(0, params.offset ?? 0);
@@ -2451,7 +2481,9 @@ export class Db {
 		switch (params.table) {
 			case "activities": {
 				const conditions = [
-					updatedAfter ? gt(activities.updatedAt, updatedAfter) : undefined,
+					updatedAfter
+						? this._changedAfter(activities, updatedAfter, params.byServerTime)
+						: undefined,
 					params.userId ? eq(activities.userId, params.userId) : undefined,
 				].filter((condition) => condition !== undefined);
 				const where = conditions.length > 0 ? and(...conditions) : undefined;
@@ -2464,7 +2496,11 @@ export class Db {
 			case "provider_activities": {
 				const conditions = [
 					updatedAfter
-						? gt(providerActivities.updatedAt, updatedAfter)
+						? this._changedAfter(
+								providerActivities,
+								updatedAfter,
+								params.byServerTime,
+							)
 						: undefined,
 					params.userId
 						? eq(providerActivities.userId, params.userId)
@@ -2480,7 +2516,11 @@ export class Db {
 			case "activities_connection": {
 				const conditions = [
 					updatedAfter
-						? gt(activitiesConnection.updatedAt, updatedAfter)
+						? this._changedAfter(
+								activitiesConnection,
+								updatedAfter,
+								params.byServerTime,
+							)
 						: undefined,
 					params.userId
 						? eq(activitiesConnection.userId, params.userId)
@@ -2498,7 +2538,13 @@ export class Db {
 			}
 			case "activity_laps": {
 				const conditions = [
-					updatedAfter ? gt(activityLaps.updatedAt, updatedAfter) : undefined,
+					updatedAfter
+						? this._changedAfter(
+								activityLaps,
+								updatedAfter,
+								params.byServerTime,
+							)
+						: undefined,
 					params.userId ? eq(activityLaps.userId, params.userId) : undefined,
 				].filter((condition) => condition !== undefined);
 				const where = conditions.length > 0 ? and(...conditions) : undefined;
@@ -2510,7 +2556,9 @@ export class Db {
 			}
 			case "gears": {
 				const conditions = [
-					updatedAfter ? gt(gears.updatedAt, updatedAfter) : undefined,
+					updatedAfter
+						? this._changedAfter(gears, updatedAfter, params.byServerTime)
+						: undefined,
 					params.userId ? eq(gears.userId, params.userId) : undefined,
 				].filter((condition) => condition !== undefined);
 				const where = conditions.length > 0 ? and(...conditions) : undefined;
@@ -2519,7 +2567,13 @@ export class Db {
 			}
 			case "provider_gears": {
 				const conditions = [
-					updatedAfter ? gt(providerGears.updatedAt, updatedAfter) : undefined,
+					updatedAfter
+						? this._changedAfter(
+								providerGears,
+								updatedAfter,
+								params.byServerTime,
+							)
+						: undefined,
 					params.userId ? eq(providerGears.userId, params.userId) : undefined,
 				].filter((condition) => condition !== undefined);
 				const where = conditions.length > 0 ? and(...conditions) : undefined;
@@ -2532,7 +2586,11 @@ export class Db {
 			case "gears_connection": {
 				const conditions = [
 					updatedAfter
-						? gt(gearsConnection.updatedAt, updatedAfter)
+						? this._changedAfter(
+								gearsConnection,
+								updatedAfter,
+								params.byServerTime,
+							)
 						: undefined,
 					params.userId ? eq(gearsConnection.userId, params.userId) : undefined,
 				].filter((condition) => condition !== undefined);
@@ -2548,7 +2606,13 @@ export class Db {
 			}
 			case "activity_gears": {
 				const conditions = [
-					updatedAfter ? gt(activityGears.updatedAt, updatedAfter) : undefined,
+					updatedAfter
+						? this._changedAfter(
+								activityGears,
+								updatedAfter,
+								params.byServerTime,
+							)
+						: undefined,
 					params.userId ? eq(activityGears.userId, params.userId) : undefined,
 				].filter((condition) => condition !== undefined);
 				const where = conditions.length > 0 ? and(...conditions) : undefined;
@@ -2560,7 +2624,9 @@ export class Db {
 			}
 			case "inbody": {
 				const conditions = [
-					updatedAfter ? gt(inbody.updatedAt, updatedAfter) : undefined,
+					updatedAfter
+						? this._changedAfter(inbody, updatedAfter, params.byServerTime)
+						: undefined,
 					params.userId ? eq(inbody.userId, params.userId) : undefined,
 				].filter((condition) => condition !== undefined);
 				const where = conditions.length > 0 ? and(...conditions) : undefined;
@@ -2632,6 +2698,7 @@ export class Db {
 			offset: normalizedOffset,
 			updatedAfter: params.updatedAfter || undefined,
 			userId: params.userId,
+			byServerTime: true,
 		});
 
 		return {
@@ -2821,9 +2888,11 @@ export class Db {
 			throw new Error("Sync rows must contain plain objects");
 		}
 
+		const receivedAt = this._nowIso();
 		const normalizedRows = params.rows.map((row) => ({
 			...row,
 			userId: params.userId,
+			serverUpdatedAt: receivedAt,
 			updatedAt:
 				typeof row.updatedAt === "string" && row.updatedAt
 					? row.updatedAt
@@ -2940,6 +3009,21 @@ export class Db {
 		}
 
 		return this.getSyncSessionStatus(params);
+	}
+
+	// A pushed row keeps its device's updated_at (last writer wins), which can be
+	// older than another device's pull cursor (server time). Pulls therefore use
+	// the later of updated_at and server_updated_at, the time the server
+	// received the push. Rows the server writes itself have a server updated_at.
+	private _changedAfter(
+		table: { updatedAt: SQLiteColumn; serverUpdatedAt: SQLiteColumn },
+		after: string,
+		byServerTime?: boolean,
+	) {
+		if (!byServerTime) {
+			return gt(table.updatedAt, after);
+		}
+		return sql`(CASE WHEN ${table.serverUpdatedAt} > ${table.updatedAt} THEN ${table.serverUpdatedAt} ELSE ${table.updatedAt} END) > ${after}`;
 	}
 
 	// A sync upsert may create rows, update rows nobody owns yet, or update the
@@ -3134,6 +3218,7 @@ export class Db {
 							userId: sql`excluded.user_id`,
 							updatedAt: sql`excluded.updated_at`,
 							deletedAt: sql`excluded.deleted_at`,
+							serverUpdatedAt: sql`excluded.server_updated_at`,
 						},
 					});
 				return;
@@ -3155,6 +3240,7 @@ export class Db {
 							userId: sql`excluded.user_id`,
 							updatedAt: sql`excluded.updated_at`,
 							deletedAt: sql`excluded.deleted_at`,
+							serverUpdatedAt: sql`excluded.server_updated_at`,
 						},
 					});
 				return;
@@ -3175,6 +3261,7 @@ export class Db {
 							userId: sql`excluded.user_id`,
 							updatedAt: sql`excluded.updated_at`,
 							deletedAt: sql`excluded.deleted_at`,
+							serverUpdatedAt: sql`excluded.server_updated_at`,
 						},
 					});
 				return;
@@ -3200,6 +3287,7 @@ export class Db {
 							userId: sql`excluded.user_id`,
 							updatedAt: sql`excluded.updated_at`,
 							deletedAt: sql`excluded.deleted_at`,
+							serverUpdatedAt: sql`excluded.server_updated_at`,
 						},
 					});
 				return;
@@ -3224,6 +3312,7 @@ export class Db {
 							userId: sql`excluded.user_id`,
 							updatedAt: sql`excluded.updated_at`,
 							deletedAt: sql`excluded.deleted_at`,
+							serverUpdatedAt: sql`excluded.server_updated_at`,
 						},
 					});
 				return;
@@ -3244,6 +3333,7 @@ export class Db {
 							userId: sql`excluded.user_id`,
 							updatedAt: sql`excluded.updated_at`,
 							deletedAt: sql`excluded.deleted_at`,
+							serverUpdatedAt: sql`excluded.server_updated_at`,
 						},
 					});
 				return;
@@ -3261,6 +3351,7 @@ export class Db {
 							userId: sql`excluded.user_id`,
 							updatedAt: sql`excluded.updated_at`,
 							deletedAt: sql`excluded.deleted_at`,
+							serverUpdatedAt: sql`excluded.server_updated_at`,
 						},
 					});
 				return;
@@ -3278,6 +3369,7 @@ export class Db {
 							userId: sql`excluded.user_id`,
 							updatedAt: sql`excluded.updated_at`,
 							deletedAt: sql`excluded.deleted_at`,
+							serverUpdatedAt: sql`excluded.server_updated_at`,
 						},
 					});
 				return;
@@ -3317,6 +3409,7 @@ export class Db {
 							userId: sql`excluded.user_id`,
 							updatedAt: sql`excluded.updated_at`,
 							deletedAt: sql`excluded.deleted_at`,
+							serverUpdatedAt: sql`excluded.server_updated_at`,
 						},
 					});
 				return;

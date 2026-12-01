@@ -25,6 +25,7 @@ import { createDbClient } from "./client";
 import { Db } from "./db";
 import { migrateDb } from "./migrations";
 import { clearData, importData } from "./tests/utils";
+import type { IInsertActivityPayload } from "./types";
 
 describe("db", () => {
 	let testDbDir: string | null = null;
@@ -666,39 +667,56 @@ describe("db", () => {
 		expect(after?.laps[0]?.identifier).toBe(LapIdentifier.SPEED);
 	});
 
-	test("should replace activity laps when a refreshed payload provides a new lap set", async () => {
+	test("keeps existing laps on re-sync and replaces them only when asked", async () => {
 		const providerActivityId = "strava-lap-refresh";
 		const timestamp = Date.now() + 20;
-		const firstActivityId = await db.insertActivity({
-			activity: {
-				data: {
-					name: "Lap Refresh",
-					timestamp,
-					timezone: "Asia/Seoul",
-					distance: 5000,
-					duration: 1500,
-					manufacturer: "COROS",
-					device: "COROS PACE 2",
-					locationName: "",
-					locationCountry: "",
-					type: ActivityType.RUN,
-					subtype: ActivitySubType.EASY_RUN,
-					notes: "",
-					insight: "",
-					description: "",
-					metadata: {},
-					isEvent: 0,
-					startLatitude: 0,
-					startLongitude: 0,
-				},
-				providerActivity: {
-					id: providerActivityId,
-					provider: Providers.STRAVA,
-					original: false,
-					timestamp,
-					data: "{}",
-				},
+		const activity: IInsertActivityPayload["activity"] = {
+			data: {
+				name: "Lap Refresh",
+				timestamp,
+				timezone: "Asia/Seoul",
+				distance: 5000,
+				duration: 1500,
+				manufacturer: "COROS",
+				device: "COROS PACE 2",
+				locationName: "",
+				locationCountry: "",
+				type: ActivityType.RUN,
+				subtype: ActivitySubType.EASY_RUN,
+				notes: "",
+				insight: "",
+				description: "",
+				metadata: {},
+				isEvent: 0,
+				startLatitude: 0,
+				startLongitude: 0,
 			},
+			providerActivity: {
+				id: providerActivityId,
+				provider: Providers.STRAVA,
+				original: false,
+				timestamp,
+				data: "{}",
+			},
+		};
+		const refreshedLaps = [
+			{
+				lapNumber: 1,
+				identifier: LapIdentifier.SPEED,
+				distance: 2000,
+				elapsedTime: 540,
+				movingTime: 535,
+			},
+			{
+				lapNumber: 2,
+				identifier: LapIdentifier.REST,
+				distance: 3000,
+				elapsedTime: 960,
+				movingTime: 950,
+			},
+		];
+		const firstActivityId = await db.insertActivity({
+			activity,
 			laps: [
 				{
 					lapNumber: 1,
@@ -710,58 +728,23 @@ describe("db", () => {
 			],
 		});
 
+		// A plain re-sync keeps the stored laps (and any edits to them).
 		const secondActivityId = await db.insertActivity({
-			activity: {
-				data: {
-					name: "Lap Refresh",
-					timestamp,
-					timezone: "Asia/Seoul",
-					distance: 5000,
-					duration: 1500,
-					manufacturer: "COROS",
-					device: "COROS PACE 2",
-					locationName: "",
-					locationCountry: "",
-					type: ActivityType.RUN,
-					subtype: ActivitySubType.EASY_RUN,
-					notes: "",
-					insight: "",
-					description: "",
-					metadata: {},
-					isEvent: 0,
-					startLatitude: 0,
-					startLongitude: 0,
-				},
-				providerActivity: {
-					id: providerActivityId,
-					provider: Providers.STRAVA,
-					original: false,
-					timestamp,
-					data: "{}",
-				},
-			},
-			laps: [
-				{
-					lapNumber: 1,
-					identifier: LapIdentifier.SPEED,
-					distance: 2000,
-					elapsedTime: 540,
-					movingTime: 535,
-				},
-				{
-					lapNumber: 2,
-					identifier: LapIdentifier.REST,
-					distance: 3000,
-					elapsedTime: 960,
-					movingTime: 950,
-				},
-			],
+			activity,
+			laps: refreshedLaps,
 		});
-
 		expect(secondActivityId).toBe(firstActivityId);
+		const kept = await db.getActivity(firstActivityId as string);
+		expect(kept?.laps.map((lap) => lap.identifier)).toEqual([
+			LapIdentifier.WARM_UP,
+		]);
 
+		await db.insertActivity({
+			activity,
+			laps: refreshedLaps,
+			replaceLaps: true,
+		});
 		const result = await db.getActivity(firstActivityId as string);
-		expect(result?.laps).toHaveLength(2);
 		expect(result?.laps.map((lap) => lap.identifier)).toEqual([
 			LapIdentifier.SPEED,
 			LapIdentifier.REST,
@@ -1286,6 +1269,49 @@ describe("db", () => {
 			userId: user.userId,
 		});
 		expect((await db.getGear(gearIdToTest))?.name).eq("newest");
+	});
+
+	test("should pull an offline edit pushed after another device's last pull", async () => {
+		const user = await db.getOrCreateAppUser({
+			provider: "supabase",
+			providerUserId: "offline-edit-user",
+			email: "offline-edit-user@example.com",
+		});
+		// Device A's last pull ran after device B made its edit offline.
+		const offlineEditAt = "2026-01-01T09:00:00.000Z";
+		const deviceALastPull = "2026-01-01T10:00:00.000Z";
+		const gearIdToTest = uuidv7();
+		const session = await db.createSyncSession({ userId: user.userId });
+		await db.pushSyncRows({
+			userId: user.userId,
+			syncSessionId: session.syncSessionId,
+			table: "gears",
+			batchIndex: 0,
+			rows: [
+				{
+					id: gearIdToTest,
+					name: "edited offline",
+					code: "offline-edit",
+					brand: "",
+					type: GearType.SHOES,
+					dateBegin: "2026-01-01",
+					dateEnd: "",
+					maximumDistance: 800,
+					updatedAt: offlineEditAt,
+				},
+			],
+		});
+
+		const pull = await db.pullSyncRows({
+			userId: user.userId,
+			syncSessionId: session.syncSessionId,
+			table: "gears",
+			updatedAfter: deviceALastPull,
+		});
+		const pulled = pull.rows.find((row) => row.id === gearIdToTest);
+		expect(pulled?.name).eq("edited offline");
+		// The device's edit time is kept for last-writer-wins.
+		expect(pulled?.updatedAt).eq(offlineEditAt);
 	});
 
 	test("should keep sync session status transitions one-way", async () => {

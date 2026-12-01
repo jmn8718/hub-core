@@ -85,21 +85,22 @@ export async function POST(req: NextRequest): Promise<Response> {
 				),
 			)
 			.limit(1);
-		if (existing.length > 0) {
-			return NextResponse.json({ message: "Event already recorded" });
+		if (existing.length === 0) {
+			await dbClient.insert(webhooks).values({
+				owner_id: ownerId,
+				aspect_type: body.aspect_type,
+				subscription_id: body.subscription_id.toString(),
+				object_id: objectId,
+				object_type: body.object_type,
+				updates: JSON.stringify(body.updates || {}),
+				event_time: eventTime,
+				event: JSON.stringify(body),
+			});
 		}
 
-		await dbClient.insert(webhooks).values({
-			owner_id: ownerId,
-			aspect_type: body.aspect_type,
-			subscription_id: body.subscription_id.toString(),
-			object_id: objectId,
-			object_type: body.object_type,
-			updates: JSON.stringify(body.updates || {}),
-			event_time: eventTime,
-			event: JSON.stringify(body),
-		});
-
+		// Enqueue even when the event was already recorded: a retry after a
+		// failed enqueue must not be dropped. The queue's idempotency key stops
+		// a second job for the same event.
 		if (body.object_type === "activity") {
 			await enqueueStravaActivitySync({
 				ownerId,

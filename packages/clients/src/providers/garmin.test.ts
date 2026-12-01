@@ -86,6 +86,16 @@ describe.sequential("garmin client", () => {
 		expect(data[0]?.gears).toBeDefined();
 	});
 
+	test("fails the whole sync when one activity cannot be fetched", async () => {
+		const { client } = await createContext();
+		await client.connect({
+			username: "user1",
+			password: "password2",
+		});
+		getActivityMock.mockRejectedValueOnce(new Error("429 Too Many Requests"));
+		await expect(client.sync({})).rejects.toThrow("429");
+	});
+
 	test("lists every activity type and maps cycling to bike", async () => {
 		const { client } = await createContext();
 		await client.connect({

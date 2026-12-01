@@ -540,12 +540,10 @@ export class GarminClient extends Base implements Client {
 			return [];
 		}
 
+		// One failed fetch fails the batch: the next sync starts after the newest
+		// stored activity, so a skipped one would never be fetched again.
 		const results = await pMap(newActivities, (activity) =>
-			this._queue
-				.add(() => this.syncActivity(activity.activityId.toString()))
-				.catch((err) => {
-					console.error(err);
-				}),
+			this._queue.add(() => this.syncActivity(activity.activityId.toString())),
 		);
 		return results.filter((value) => !!value) as IInsertActivityPayload[];
 	}

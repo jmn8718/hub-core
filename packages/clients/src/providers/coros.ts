@@ -582,12 +582,12 @@ export class CorosClient extends Base implements Client {
 		if (newActivities.length === 0) {
 			return [];
 		}
+		// One failed fetch fails the batch: the next sync starts after the newest
+		// stored activity, so a skipped one would never be fetched again.
 		const results = await pMap(newActivities, async (activity) =>
-			this._queue
-				.add(() => this.syncActivity(activity.labelId, activity.sportType))
-				.catch((err) => {
-					console.error(err);
-				}),
+			this._queue.add(() =>
+				this.syncActivity(activity.labelId, activity.sportType),
+			),
 		);
 		return results.filter((value) => !!value) as IInsertActivityPayload[];
 	}

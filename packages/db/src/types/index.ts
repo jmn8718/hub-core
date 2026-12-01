@@ -20,6 +20,10 @@ export interface IInsertActivityPayload {
 	};
 	laps?: IInsertActivityLapPayload[];
 	gears?: IInsertGearPayload[];
+	// Laps are only written to an activity that has none, so a re-sync keeps
+	// lap edits and the laps of the provider that came first. Set this to
+	// overwrite them (lap regeneration).
+	replaceLaps?: boolean;
 }
 
 export interface IInsertGearPayload {

@@ -227,8 +227,7 @@ async function run() {
 					counters.noLapData += 1;
 					continue;
 				}
-				// insertActivity replaces the laps of an already linked activity.
-				await db.insertActivity(payload);
+				await db.insertActivity({ ...payload, replaceLaps: true });
 				counters.regenerated += 1;
 				counters.lapsWritten += payload.laps.length;
 			} catch (error) {
