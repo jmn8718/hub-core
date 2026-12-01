@@ -32,85 +32,6 @@ importers:
         specifier: 2.4.2
         version: 2.4.2
 
-  apps/admin:
-    dependencies:
-      '@libsql/client':
-        specifier: 0.15.15
-        version: 0.15.15
-      '@repo/clients':
-        specifier: workspace:*
-        version: link:../../packages/clients
-      '@repo/dates':
-        specifier: workspace:*
-        version: link:../../packages/dates
-      '@repo/db':
-        specifier: workspace:*
-        version: link:../../packages/db
-      '@repo/ui':
-        specifier: workspace:*
-        version: link:../../packages/ui
-      '@supabase/auth-helpers-nextjs':
-        specifier: 0.10.0
-        version: 0.10.0(@supabase/supabase-js@2.48.1)
-      '@supabase/supabase-js':
-        specifier: 2.48.1
-        version: 2.48.1
-      lru-cache:
-        specifier: ^11.2.2
-        version: 11.2.2
-      lucide-react:
-        specifier: 0.475.0
-        version: 0.475.0(react@19.0.0)
-      next:
-        specifier: 15.5.9
-        version: 15.5.9(react-dom@19.0.0)(react@19.0.0)
-      react:
-        specifier: 19.0.0
-        version: 19.0.0
-      react-dom:
-        specifier: 19.0.0
-        version: 19.0.0(react@19.0.0)
-      strava-v3:
-        specifier: 2.2.1
-        version: 2.2.1
-    devDependencies:
-      '@next/eslint-plugin-next':
-        specifier: 15.5.9
-        version: 15.5.9
-      '@repo/tailwind-config':
-        specifier: workspace:*
-        version: link:../../packages/tailwind-config
-      '@repo/types':
-        specifier: workspace:*
-        version: link:../../packages/types
-      '@repo/typescript-config':
-        specifier: workspace:*
-        version: link:../../packages/typescript-config
-      '@types/node':
-        specifier: 22.12.0
-        version: 22.12.0
-      '@types/react':
-        specifier: 19.0.7
-        version: 19.0.7
-      '@types/react-dom':
-        specifier: 19.0.3
-        version: 19.0.3(@types/react@19.0.7)
-      autoprefixer:
-        specifier: 10.4.20
-        version: 10.4.20(postcss@8.5.1)
-      postcss:
-        specifier: 8.5.1
-        version: 8.5.1
-      rimraf:
-        specifier: 6.0.1
-        version: 6.0.1
-      tailwindcss:
-        specifier: 3.4.17
-        version: 3.4.17
-      typescript:
-        specifier: 5.7.3
-        version: 5.7.3
-
   apps/api:
     dependencies:
       '@aws-sdk/client-s3':
@@ -2281,8 +2202,8 @@ packages:
     resolution: {integrity: sha512-0cp4PsWQ/9avqTVMCtZ+GirikIA36ikvjtHweU4/j8yLtgObI0+JUPhYFScgwlteveGB1rt3Cm8UhN04XayDig==}
     engines: {node: '>= 8.9.0'}
     dependencies:
-      ajv: 6.12.6
-      ajv-keywords: 3.5.2(ajv@6.12.6)
+      ajv: 6.14.0
+      ajv-keywords: 3.5.2(ajv@6.14.0)
     dev: true
 
   /@drizzle-team/brocli@0.10.2:
@@ -6109,6 +6030,7 @@ packages:
   /@xmldom/xmldom@0.8.10:
     resolution: {integrity: sha512-2WALfTl4xo2SkGCYRt6rDTFfk9R1czmBvUQy12gK2KuRKIpWEhcbbzy8EZXtz/jkRqHX8bFEc6FC1HjX4TUWYw==}
     engines: {node: '>=10.0.0'}
+    deprecated: this version has critical issues, please update to the latest version
     requiresBuild: true
     dev: true
 
@@ -6170,12 +6092,12 @@ packages:
       ajv: 8.17.1
     dev: false
 
-  /ajv-keywords@3.5.2(ajv@6.12.6):
+  /ajv-keywords@3.5.2(ajv@6.14.0):
     resolution: {integrity: sha512-5p6WTN0DdTGVQk6VjcEju19IgaHudalcfabD7yhDGeA6bcQnmL+CpveLJq/3hvfwd1aof6L386Ougkx6RfyMIQ==}
     peerDependencies:
       ajv: ^6.9.1
     dependencies:
-      ajv: 6.12.6
+      ajv: 6.14.0
     dev: true
 
   /ajv@6.12.6:
@@ -6185,6 +6107,7 @@ packages:
       fast-json-stable-stringify: 2.1.0
       json-schema-traverse: 0.4.1
       uri-js: 4.4.1
+    dev: false
 
   /ajv@6.14.0:
     resolution: {integrity: sha512-IWrosm/yrn43eiKqkfkHis7QioDleaXQHdDVPKg0FSwwd/DuvyX79TZnFOnYpB7dcsFAMmtFztZuXPDvSePkFw==}
@@ -7251,7 +7174,7 @@ packages:
     dependencies:
       '@types/plist': 3.0.5
       '@types/verror': 1.10.11
-      ajv: 6.12.6
+      ajv: 6.14.0
       crc: 3.8.0
       iconv-corefoundation: 1.1.7
       plist: 3.1.0
@@ -9172,6 +9095,7 @@ packages:
   /lru-cache@11.2.2:
     resolution: {integrity: sha512-F9ODfyqML2coTIsQpSkRHnLSZMtkU8Q+mSfcaIyKwy58u+8k5nvAYeiNhsyMARvzNcXJ9QfWVrcPsC9e9rAxtg==}
     engines: {node: 20 || >=22}
+    dev: true
 
   /lru-cache@5.1.1:
     resolution: {integrity: sha512-KpNARQA3Iwv+jTA0utUVVbrh+Jlrr1Fv0e56GGzAFOXN7dk/FviaDW8LHmK52DlcH4WP2n6gI8vN1aesBFgo9w==}

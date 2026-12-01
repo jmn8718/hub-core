@@ -1,8 +1,0 @@
-{
-  "extends": ["//"],
-  "tasks": {
-    "build": {
-      "passThroughEnv": ["POSTGRES_URL", "TURSO_DATABASE_URL", "TURSO_AUTH_TOKEN", "STRAVA_CLIENT_ID", "STRAVA_CLIENT_SECRET", "STRAVA_VERIFY_TOKEN", "STRAVA_TO_DISK"]
-    }
-  }
-}
