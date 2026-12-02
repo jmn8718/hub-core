@@ -14,6 +14,7 @@ import {
 	type IDbActivityLap,
 	type IDbGearWithDistance,
 	type IGearCreateInput,
+	type IImportLogEntry,
 	type IInbodyCreateInput,
 	type IInbodyData,
 	type IInbodyUpdateInput,
@@ -888,6 +889,20 @@ export class AppClient implements Client {
 				success: false,
 				error: (err as Error).message,
 			};
+		}
+	}
+
+	async getImportLog(params: {
+		provider?: Providers;
+	}): Promise<ProviderSuccessResponse<{ data: IImportLogEntry[] }>> {
+		try {
+			const data = await window.electron.ipcRenderer.invoke(
+				Channels.DB_IMPORT_LOG,
+				params,
+			);
+			return { success: true, data };
+		} catch (err) {
+			return { success: false, error: (err as Error).message };
 		}
 	}
 

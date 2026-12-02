@@ -12,6 +12,7 @@ import type {
 	IDbActivityLap,
 	IDbGearWithDistance,
 	IGearCreateInput,
+	IImportLogEntry,
 	IInbodyCreateInput,
 	IInbodyData,
 	IInbodyUpdateInput,
@@ -57,6 +58,10 @@ export abstract class Client {
 	abstract getInbodyData(params: {
 		type: InbodyType;
 	}): Promise<ProviderSuccessResponse<{ data: IInbodyData[] }>>;
+
+	abstract getImportLog(params: {
+		provider?: Providers;
+	}): Promise<ProviderSuccessResponse<{ data: IImportLogEntry[] }>>;
 
 	abstract createInbodyData(
 		data: IInbodyCreateInput,

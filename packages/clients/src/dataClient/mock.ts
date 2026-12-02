@@ -12,6 +12,7 @@ import type {
 	IDbActivityLap,
 	IDbGearWithDistance,
 	IGearCreateInput,
+	IImportLogEntry,
 	IInbodyCreateInput,
 	IInbodyData,
 	IInbodyUpdateInput,
@@ -594,6 +595,12 @@ export class MockClient implements Client {
 		return {
 			success: true,
 		};
+	}
+
+	public async getImportLog(_params: {
+		provider?: Providers;
+	}): Promise<ProviderSuccessResponse<{ data: IImportLogEntry[] }>> {
+		return { success: true, data: [] };
 	}
 
 	public async getInbodyData(params: {

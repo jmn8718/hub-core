@@ -207,13 +207,23 @@ export class ProviderManager {
 		const inserted = await pMap(
 			activities,
 			(payload) =>
-				this.insertInDatabase(payload).catch((error) => {
+				this.insertInDatabase(payload).catch(async (error) => {
 					const providerActivityId = payload.activity.providerActivity?.id;
 					console.error(
 						`${provider}: failed to save activity ${providerActivityId ?? "?"}`,
 						error,
 					);
 					failures.push(providerActivityId ?? "unknown");
+					if (providerActivityId) {
+						await this._db
+							.logImport({
+								provider,
+								providerActivityId,
+								outcome: "failed",
+								message: (error as Error).message,
+							})
+							.catch(() => undefined);
+					}
 					return undefined;
 				}),
 			{ concurrency: 1 },
@@ -423,9 +433,15 @@ export class ProviderManager {
 			Math.abs(payload.activity.data.timestamp - source.timestamp) >
 				UPLOAD_MATCH_TOLERANCE_MS
 		) {
-			throw new Error(
-				`${params.target} matched this upload to a different activity (${uploadedId}); it was not uploaded`,
-			);
+			const message = `${params.target} matched this upload to a different activity (${uploadedId}); it was not uploaded`;
+			await this._db.logImport({
+				provider: params.target,
+				providerActivityId: uploadedId,
+				activityId: source.id,
+				outcome: "refused",
+				message,
+			});
+			throw new Error(message);
 		}
 		return this.insertInDatabase(payload);
 	}

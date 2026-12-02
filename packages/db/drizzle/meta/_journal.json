@@ -120,6 +120,13 @@
       "when": 1796117156075,
       "tag": "0016_many_umar",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "6",
+      "when": 1796175370345,
+      "tag": "0017_import_log_gear_rules",
+      "breakpoints": true
     }
   ]
 }

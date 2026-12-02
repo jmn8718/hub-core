@@ -13,6 +13,7 @@ import type {
 	IDbActivityLap,
 	IDbGearWithDistance,
 	IGearCreateInput,
+	IImportLogEntry,
 	IInbodyCreateInput,
 	IInbodyData,
 	IInbodyUpdateInput,
@@ -44,7 +45,10 @@ const CACHED_READ_ACTIONS = new Set([
 	"getGear",
 	"getInbodyData",
 ]);
-const NON_MUTATING_ACTIONS = new Set(["getConfiguredProviders"]);
+const NON_MUTATING_ACTIONS = new Set([
+	"getConfiguredProviders",
+	"getImportLog",
+]);
 // Online, cached reads older than this are refetched before being shown.
 const CACHED_READ_MAX_AGE_MS = 6 * 60 * 60 * 1000;
 
@@ -413,6 +417,12 @@ export class WebClient implements Client {
 			method: "DELETE",
 			body: JSON.stringify({ id }),
 		});
+	}
+
+	async getImportLog(params: {
+		provider?: Providers;
+	}): Promise<ProviderSuccessResponse<{ data: IImportLogEntry[] }>> {
+		return this._execute<{ data: IImportLogEntry[] }>("getImportLog", params);
 	}
 
 	async getInbodyData(params: {

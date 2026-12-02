@@ -9,6 +9,7 @@ import {
 	type IInbodyUpdateInput,
 	type InbodyType,
 	type LapIdentifier,
+	type Providers,
 } from "@repo/types";
 import { ipcMain } from "electron";
 import { manager } from "../client.js";
@@ -261,6 +262,13 @@ ipcMain.handle(
 		},
 	) => {
 		return getDb().getInbodyData(params);
+	},
+);
+
+ipcMain.handle(
+	Channels.DB_IMPORT_LOG,
+	async (_event, params: { provider?: Providers }) => {
+		return getDb().getImportLog(params);
 	},
 );
 

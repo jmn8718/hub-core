@@ -1,4 +1,4 @@
-import { AppType, type IDbGearWithDistance } from "@repo/types";
+import { ActivityType, AppType, type IDbGearWithDistance } from "@repo/types";
 import { cn } from "@repo/ui";
 import { Gauge } from "lucide-react";
 import { type FC, useState } from "react";
@@ -94,6 +94,12 @@ export const GearCard: FC<GearCardProps> = ({
 	};
 	const handleMaxDistanceChange = (distance: number) => {
 		handleEditGear(gearData.id, "maximumDistance", Math.round(distance * 1000));
+	};
+	const handleAutoAssignTypeChange = (value: string) => {
+		handleEditGear(gearData.id, "autoAssignType", value);
+	};
+	const handleAutoAssignDeviceChange = (value: string) => {
+		handleEditGear(gearData.id, "autoAssignDevice", value.trim());
 	};
 	const maxDistanceValue =
 		gearData.maximumDistance > 0 ? gearData.maximumDistance / 1000 : 0;
@@ -273,6 +279,41 @@ export const GearCard: FC<GearCardProps> = ({
 						)}
 					</div>
 				</SectionContainer>
+
+				{isEditable && !gearData.dateEnd ? (
+					<SectionContainer hasBorder>
+						<div className="space-y-2 text-sm">
+							<label className="flex items-center justify-between gap-3">
+								<span className="font-medium">Auto-assign to new</span>
+								<select
+									value={gearData.autoAssignType ?? ""}
+									onChange={(event) =>
+										handleAutoAssignTypeChange(event.target.value)
+									}
+									className="rounded-lg border border-gray-300 bg-white px-2 py-1 text-sm text-gray-900"
+								>
+									<option value="">Off</option>
+									{Object.values(ActivityType).map((activityType) => (
+										<option key={activityType} value={activityType}>
+											{activityType} activities
+										</option>
+									))}
+								</select>
+							</label>
+							{gearData.autoAssignType ? (
+								<div className="flex flex-col items-start gap-1 sm:flex-row sm:items-center sm:gap-2">
+									<span className="font-medium">Only from device</span>
+									<EditableText
+										value={gearData.autoAssignDevice ?? ""}
+										onSave={handleAutoAssignDeviceChange}
+										className="max-w-full break-words text-sm"
+										placeholder="Any device (e.g. COROS)"
+									/>
+								</div>
+							) : null}
+						</div>
+					</SectionContainer>
+				) : null}
 			</div>
 		</Box>
 	);

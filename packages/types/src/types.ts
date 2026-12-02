@@ -191,6 +191,10 @@ export interface IDbGear {
 	type: GearType;
 	brand: string;
 	providerConnections?: IGearConnection[];
+	// New activities of this type (from a device whose name contains
+	// autoAssignDevice, when set) are linked to this gear on import.
+	autoAssignType?: ActivityType | null;
+	autoAssignDevice?: string | null;
 }
 
 export interface IDbGearWithDistance extends IDbGear {
@@ -293,4 +297,23 @@ export interface IInbodyUpdateInput extends IInbodyCreateInput {
 
 export interface IConfiguredProvidersData {
 	providers: Providers[];
+}
+
+// What a sync or upload did with one provider activity. Activities that were
+// already linked are not logged, so re-syncs do not flood the log.
+export type ImportOutcome =
+	| "added"
+	| "linked"
+	| "skipped"
+	| "refused"
+	| "failed";
+
+export interface IImportLogEntry {
+	id: string;
+	createdAt: string;
+	provider: Providers;
+	providerActivityId: string;
+	activityId: string | null;
+	outcome: ImportOutcome;
+	message: string;
 }

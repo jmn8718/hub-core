@@ -117,6 +117,8 @@ describe("provider manager", () => {
 				downloadPath: "/tmp",
 			}),
 		).rejects.toThrow("different activity");
+		const [entry] = await db.getImportLog({ provider: Providers.GARMIN });
+		expect(entry?.outcome).toBe("refused");
 	});
 
 	test("links an upload the target matched to the same workout", async () => {

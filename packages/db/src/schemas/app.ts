@@ -66,6 +66,10 @@ export const gears = sqliteTable("gears", {
 	dateBegin: text("date_begin"),
 	dateEnd: text("date_end"),
 	maximumDistance: integer("maximum_distance").default(0),
+	// Auto-assign rule: new activities of this type (and, if set, from a
+	// device whose name contains this text) get this gear.
+	autoAssignType: text("auto_assign_type"),
+	autoAssignDevice: text("auto_assign_device"),
 	userId: text("user_id"),
 	updatedAt: text("updated_at")
 		.notNull()

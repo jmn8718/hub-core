@@ -3,6 +3,7 @@ import { ArrowLeft } from "lucide-react";
 import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import {
+	ImportLogSection,
 	ProviderActivitySyncSection,
 	ProviderCardInput,
 	ProviderSyncActionsSection,
@@ -73,6 +74,7 @@ function ProviderDetailsContent({ provider }: { provider: Providers }) {
 				stateVersion={stateVersion}
 			/>
 			<ProviderActivitySyncSection provider={provider} />
+			<ImportLogSection key={stateVersion} provider={provider} />
 			{provider === Providers.STRAVA ? <StravaWebhooksSection /> : null}
 		</div>
 	);

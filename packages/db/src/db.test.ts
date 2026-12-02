@@ -991,6 +991,130 @@ describe("db", () => {
 		expect(result).toBe(keptId);
 	});
 
+	test("should log what each import did, once per decision", async () => {
+		const timestamp = Date.now() + 80;
+		const payload = (providerId: string, provider: Providers) => ({
+			activity: {
+				data: {
+					name: "Logged run",
+					timestamp,
+					timezone: "Asia/Seoul",
+					distance: 5000,
+					duration: 1500,
+					manufacturer: "test",
+					locationName: "",
+					locationCountry: "",
+					startLatitude: 0,
+					startLongitude: 0,
+					type: ActivityType.RUN,
+					isEvent: 0 as const,
+				},
+				providerActivity: {
+					id: providerId,
+					provider,
+					original: false,
+					timestamp,
+					data: "{}",
+				},
+			},
+		});
+		const stravaId = `strava-${uuidv7()}`;
+		const corosId = `coros-${uuidv7()}`;
+		const garminId = `garmin-${uuidv7()}`;
+		const activityId = await db.insertActivity(
+			payload(stravaId, Providers.STRAVA),
+		);
+		await db.insertActivity(payload(corosId, Providers.COROS));
+		// A re-sync of an already linked activity is not logged again.
+		await db.insertActivity(payload(stravaId, Providers.STRAVA));
+		if (!activityId) throw new Error("expected inserted activity id");
+		await db.deleteActivity(activityId);
+		await db.insertActivity(payload(garminId, Providers.GARMIN));
+
+		const log = (await db.getImportLog({ limit: 1000 })).filter((entry) =>
+			[stravaId, corosId, garminId].includes(entry.providerActivityId),
+		);
+		expect(
+			log.map((entry) => [entry.providerActivityId, entry.outcome]).reverse(),
+		).toEqual([
+			[stravaId, "added"],
+			[corosId, "linked"],
+			[garminId, "skipped"],
+		]);
+		expect(log.every((entry) => entry.activityId === activityId)).toBe(true);
+		const corosOnly = await db.getImportLog({ provider: Providers.COROS });
+		expect(corosOnly.every((entry) => entry.provider === Providers.COROS)).toBe(
+			true,
+		);
+	});
+
+	test("should assign gear to new activities by rule, device rules first", async () => {
+		const bikeType = `bike-rule-${uuidv7()}` as ActivityType;
+		const { id: anyBike } = await db.createGear({
+			name: "Any bike",
+			code: `any-${uuidv7()}`,
+			type: GearType.BIKE,
+		});
+		const { id: corosBike } = await db.createGear({
+			name: "COROS bike",
+			code: `coros-${uuidv7()}`,
+			type: GearType.BIKE,
+		});
+		const { id: retiredBike } = await db.createGear({
+			name: "Retired bike",
+			code: `retired-${uuidv7()}`,
+			type: GearType.BIKE,
+		});
+		await db.editGear(anyBike, { autoAssignType: bikeType });
+		await db.editGear(corosBike, {
+			autoAssignType: bikeType,
+			autoAssignDevice: "coros",
+		});
+		await db.editGear(retiredBike, {
+			autoAssignType: bikeType,
+			autoAssignDevice: "wahoo",
+			dateEnd: "2020-01-01",
+		});
+		const insertRide = (manufacturer: string, offset: number) => {
+			const timestamp = Date.now() + 100 + offset;
+			return db.insertActivity({
+				activity: {
+					data: {
+						name: "Ride",
+						timestamp,
+						timezone: "Asia/Seoul",
+						distance: 20000,
+						duration: 3600,
+						manufacturer,
+						locationName: "",
+						locationCountry: "",
+						startLatitude: 0,
+						startLongitude: 0,
+						type: bikeType,
+						isEvent: 0 as const,
+					},
+					providerActivity: {
+						id: `ride-${uuidv7()}`,
+						provider: Providers.COROS,
+						original: true,
+						timestamp,
+						data: "{}",
+					},
+				},
+			});
+		};
+		const gearOf = async (id: string | undefined) =>
+			(await db.getActivity(id ?? ""))?.gears.map((gear) => gear.id);
+
+		expect(await gearOf(await insertRide("COROS PACE 2 89DF3A", 0))).toEqual([
+			corosBike,
+		]);
+		// No device rule matches (the Wahoo one is retired): the type-only rule.
+		expect(await gearOf(await insertRide("Wahoo ELEMNT BOLT", 1))).toEqual([
+			anyBike,
+		]);
+	});
+
 	test("should not reconnect a provider gear the user disconnected", async () => {
 		const providerGearId = `tombstone-${uuidv7()}`;
 		const payload = {

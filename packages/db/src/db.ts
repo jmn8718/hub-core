@@ -14,11 +14,13 @@ import type {
 	IGear,
 	IGearConnection,
 	IGearCreateInput,
+	IImportLogEntry,
 	IInbodyCreateInput,
 	IInbodyData,
 	IInbodyUpdateInput,
 	IOverviewData,
 	IWeeklyOverviewData,
+	ImportOutcome,
 	InbodyType,
 	LapIdentifier,
 	Providers,
@@ -43,7 +45,13 @@ import {
 import pMap from "p-map";
 import { uuidv7 } from "uuidv7";
 import { type DbClient, type DbDialect, getDbClientDialect } from "./client";
-import { appUsers, authIdentities, inbody, profiles } from "./schemas";
+import {
+	appUsers,
+	authIdentities,
+	importLog,
+	inbody,
+	profiles,
+} from "./schemas";
 import {
 	activities,
 	activitiesConnection,
@@ -1575,6 +1583,12 @@ export class Db {
 				console.log(
 					`${providerActivity.id} provider activity exists without connection, skipping insert`,
 				);
+				await this.logImport({
+					provider: providerActivity.provider,
+					providerActivityId: providerActivity.id,
+					outcome: "skipped",
+					message: "Already stored, but not linked to any activity",
+				});
 				// Callers expect an activity id; there is none for this provider row.
 				return undefined;
 			}
@@ -1622,6 +1636,15 @@ export class Db {
 			console.log(
 				`${dbActivity.id} matches a deleted activity, skipping insert`,
 			);
+			if (providerActivity) {
+				await this.logImport({
+					provider: providerActivity.provider,
+					providerActivityId: providerActivity.id,
+					activityId: dbActivity.id,
+					outcome: "skipped",
+					message: "Matches an activity you deleted",
+				});
+			}
 			return undefined;
 		}
 		if (dbActivity) {
@@ -1778,7 +1801,100 @@ export class Db {
 			);
 		}
 
+		let message = "";
+		if (!dbActivity) {
+			const gearName = await this._autoAssignGear(activityId, activity.data);
+			if (gearName) message = `Gear assigned by rule: ${gearName}`;
+		}
+		if (providerActivity) {
+			await this.logImport({
+				provider: providerActivity.provider,
+				providerActivityId: providerActivity.id,
+				activityId,
+				outcome: dbActivity ? "linked" : "added",
+				message,
+			});
+		}
+
 		return activityId;
+	}
+
+	// Links a new activity to the gear whose auto-assign rule matches it, unless
+	// the provider already set a gear. A rule naming a device wins over a
+	// type-only rule; ties go to the oldest gear. Returns the gear name.
+	private async _autoAssignGear(
+		activityId: string,
+		data: Pick<IDbActivity, "type" | "manufacturer"> & { device?: string },
+	): Promise<string | undefined> {
+		const linked = await this._client
+			.select({ gearId: activityGears.gearId })
+			.from(activityGears)
+			.where(
+				and(
+					eq(activityGears.activityId, activityId),
+					this._activeActivityGearCondition(),
+				),
+			)
+			.limit(1);
+		if (linked[0]) return undefined;
+		const candidates = await this._client
+			.select({
+				id: gears.id,
+				name: gears.name,
+				device: gears.autoAssignDevice,
+			})
+			.from(gears)
+			.where(
+				and(
+					eq(gears.autoAssignType, data.type),
+					isNull(gears.dateEnd),
+					this._activeGearCondition(),
+				),
+			)
+			.orderBy(asc(gears.id));
+		const source =
+			`${data.manufacturer ?? ""} ${data.device ?? ""}`.toLowerCase();
+		const matches = (device: string | null) =>
+			!device?.trim() || source.includes(device.trim().toLowerCase());
+		const gear =
+			candidates.find((g) => g.device?.trim() && matches(g.device)) ??
+			candidates.find((g) => matches(g.device));
+		if (!gear) return undefined;
+		await this.linkActivityGear(activityId, gear.id);
+		return gear.name;
+	}
+
+	async logImport(entry: {
+		provider: string;
+		providerActivityId: string;
+		activityId?: string | null;
+		outcome: ImportOutcome;
+		message?: string;
+	}) {
+		await this._client.insert(importLog).values({
+			id: uuidv7(),
+			createdAt: this._nowIso(),
+			provider: entry.provider,
+			providerActivityId: entry.providerActivityId,
+			activityId: entry.activityId ?? null,
+			outcome: entry.outcome,
+			message: entry.message ?? "",
+		});
+	}
+
+	async getImportLog({
+		provider,
+		limit = 100,
+	}: { provider?: Providers; limit?: number } = {}): Promise<
+		IImportLogEntry[]
+	> {
+		const rows = await this._client
+			.select()
+			.from(importLog)
+			.where(provider ? eq(importLog.provider, provider) : undefined)
+			.orderBy(desc(importLog.id))
+			.limit(limit);
+		return rows as IImportLogEntry[];
 	}
 
 	getLastProviderActivity(provider: Providers) {

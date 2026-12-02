@@ -19,6 +19,7 @@ export * from "./providers/CardInput.js";
 export * from "./providers/ProviderSummaryCard.js";
 export * from "./providers/StravaCardInput.js";
 export * from "./providers/StravaWebhooksSection.js";
+export * from "./providers/ImportLogSection.js";
 export * from "./providers/CardSync.js";
 export * from "./providers/ProviderSyncActionsSection.js";
 export * from "./providers/ProviderActivitySyncSection.js";

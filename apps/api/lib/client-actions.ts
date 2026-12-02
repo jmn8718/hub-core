@@ -492,6 +492,14 @@ async function dispatchClientAction(
 				});
 			});
 		}
+		case "getImportLog": {
+			const { provider } = payload as { provider?: string };
+			return withData(() =>
+				db.getImportLog({
+					provider: provider ? ensureProvider(provider) : undefined,
+				}),
+			);
+		}
 		case "getInbodyData": {
 			const { type } = payload as { type?: string };
 			const inbodyType = ensureString(type, "inbody type") as InbodyType;
