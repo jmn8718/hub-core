@@ -5,6 +5,7 @@ import {
 	type ActivityType,
 	type ConnectCredentials,
 	type IActivityCreateInput,
+	type IGearComponentInput,
 	type IGearCreateInput,
 	type IInbodyCreateInput,
 	type IInbodyUpdateInput,
@@ -350,6 +351,16 @@ async function dispatchClientAction(
 			}
 			const gearData = data as Record<string, string>;
 			return withVoid(() => db.editGear(gearId, gearData));
+		}
+		case "saveComponent": {
+			const { data } = payload as { data?: Record<string, unknown> };
+			if (!data || typeof data !== "object") {
+				throw new Error("Missing component payload");
+			}
+			const result = await db.saveComponent(
+				data as unknown as IGearComponentInput,
+			);
+			return { success: true, ...result };
 		}
 		case "providerGearLink": {
 			const { activityId, gearId } = payload as {

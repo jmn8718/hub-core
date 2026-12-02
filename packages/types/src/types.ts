@@ -201,7 +201,28 @@ export interface IDbGearWithDistance extends IDbGear {
 	distance: number;
 	activities: number;
 	duration: number;
+	// Only filled by getGear (the gear details page).
+	components?: IGearComponent[];
 }
+
+// A part installed on a gear; usage counts the gear's activities between
+// installedAt and removedAt (epoch ms).
+export interface IGearComponent {
+	id: string;
+	gearId: string;
+	name: string;
+	maximumDistance: number;
+	installedAt: number;
+	removedAt: number | null;
+	distance: number;
+	duration: number;
+	activities: number;
+}
+
+export type IGearComponentInput = Pick<
+	IGearComponent,
+	"gearId" | "name" | "maximumDistance" | "installedAt" | "removedAt"
+> & { id?: string };
 
 export type GearsData = {
 	data: IDbGearWithDistance[];

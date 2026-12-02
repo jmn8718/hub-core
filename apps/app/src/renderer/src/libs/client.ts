@@ -13,6 +13,7 @@ import {
 	type IDailyOverviewData,
 	type IDbActivityLap,
 	type IDbGearWithDistance,
+	type IGearComponentInput,
 	type IGearCreateInput,
 	type IImportLogEntry,
 	type IInbodyCreateInput,
@@ -422,6 +423,20 @@ export class AppClient implements Client {
 				success: false,
 				error: (err as Error).message,
 			};
+		}
+	}
+
+	async saveComponent(
+		data: IGearComponentInput,
+	): Promise<ProviderSuccessResponse<{ id: string }>> {
+		try {
+			const result = await window.electron.ipcRenderer.invoke(
+				Channels.DB_COMPONENT_SAVE,
+				data,
+			);
+			return { success: true, id: result.id };
+		} catch (err) {
+			return { success: false, error: (err as Error).message };
 		}
 	}
 

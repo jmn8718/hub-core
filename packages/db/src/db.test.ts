@@ -1048,6 +1048,67 @@ describe("db", () => {
 		);
 	});
 
+	test("should count a component's usage only while it was installed", async () => {
+		const { id: bikeId } = await db.createGear({
+			name: "Component bike",
+			code: `component-${uuidv7()}`,
+			type: GearType.BIKE,
+		});
+		const base = Date.now() + 200;
+		const ride = async (at: number) => {
+			const id = await db.insertActivity({
+				activity: {
+					data: {
+						name: "Ride",
+						timestamp: at,
+						timezone: "Asia/Seoul",
+						distance: 10000,
+						duration: 1800,
+						manufacturer: "test",
+						locationName: "",
+						locationCountry: "",
+						startLatitude: 0,
+						startLongitude: 0,
+						type: ActivityType.BIKE,
+						isEvent: 0 as const,
+					},
+				},
+			});
+			if (!id) throw new Error("expected inserted activity id");
+			await db.linkActivityGear(id, bikeId);
+			return id;
+		};
+		await ride(base); // before the chain went on
+		await ride(base + 10);
+		const deletedRide = await ride(base + 11);
+		await db.deleteActivity(deletedRide);
+		await ride(base + 30); // after it came off
+
+		const { id } = await db.saveComponent({
+			gearId: bikeId,
+			name: "Chain",
+			maximumDistance: 3000000,
+			installedAt: base + 5,
+			removedAt: null,
+		});
+		await db.saveComponent({
+			id,
+			gearId: bikeId,
+			name: "Chain",
+			maximumDistance: 3000000,
+			installedAt: base + 5,
+			removedAt: base + 20,
+		});
+		const [chain] = (await db.getGear(bikeId))?.components ?? [];
+		expect(chain).toMatchObject({
+			id,
+			name: "Chain",
+			activities: 1,
+			distance: 10000,
+			duration: 1800,
+		});
+	});
+
 	test("should assign gear to new activities by rule, device rules first", async () => {
 		const bikeType = `bike-rule-${uuidv7()}` as ActivityType;
 		const { id: anyBike } = await db.createGear({

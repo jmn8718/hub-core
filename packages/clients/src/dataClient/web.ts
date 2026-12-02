@@ -12,6 +12,7 @@ import type {
 	IDailyOverviewData,
 	IDbActivityLap,
 	IDbGearWithDistance,
+	IGearComponentInput,
 	IGearCreateInput,
 	IImportLogEntry,
 	IInbodyCreateInput,
@@ -274,6 +275,12 @@ export class WebClient implements Client {
 		},
 	): Promise<ProviderSuccessResponse> {
 		return this._execute("editGear", { id, data });
+	}
+
+	async saveComponent(
+		data: IGearComponentInput,
+	): Promise<ProviderSuccessResponse<{ id: string }>> {
+		return this._execute<{ id: string }>("saveComponent", { data });
 	}
 
 	async getStoreValue<T = Value>(key: StorageKeys): Promise<T | undefined> {

@@ -12,6 +12,8 @@ import type {
 	IDbActivityLap,
 	IDbGearWithDistance,
 	IGear,
+	IGearComponent,
+	IGearComponentInput,
 	IGearConnection,
 	IGearCreateInput,
 	IImportLogEntry,
@@ -48,6 +50,7 @@ import { type DbClient, type DbDialect, getDbClientDialect } from "./client";
 import {
 	appUsers,
 	authIdentities,
+	components,
 	importLog,
 	inbody,
 	profiles,
@@ -1268,6 +1271,7 @@ export class Db {
 		if (!record) return;
 		return {
 			...record,
+			components: await this.getGearComponents(gearId),
 			distance: Number.parseFloat((record.distance ?? 0).toString()),
 			duration: Number.parseFloat((record.duration ?? 0).toString()),
 			activities: Number.parseInt((record.activities ?? 0).toString()),
@@ -1302,6 +1306,60 @@ export class Db {
 			...metadata,
 		});
 		return { id };
+	}
+
+	async getGearComponents(gearId: string): Promise<IGearComponent[]> {
+		const rows = await this._client
+			.select({
+				...getTableColumns(components),
+				distance: sql`COALESCE(SUM(${activities.distance}), 0)`,
+				duration: sql`COALESCE(SUM(${activities.duration}), 0)`,
+				activities: count(activities.id),
+			})
+			.from(components)
+			.leftJoin(
+				activityGears,
+				and(
+					eq(activityGears.gearId, components.gearId),
+					this._activeActivityGearCondition(),
+				),
+			)
+			.leftJoin(
+				activities,
+				and(
+					eq(activities.id, activityGears.activityId),
+					this._activeActivityCondition(),
+					gte(activities.timestamp, components.installedAt),
+					or(
+						isNull(components.removedAt),
+						lt(activities.timestamp, components.removedAt),
+					),
+				),
+			)
+			.where(eq(components.gearId, gearId))
+			.groupBy(components.id)
+			.orderBy(desc(components.installedAt));
+		return rows.map((row) => ({
+			...row,
+			distance: Number(row.distance),
+			duration: Number(row.duration),
+			activities: Number(row.activities),
+		}));
+	}
+
+	// Adds a component, or updates one when an id is given (rename, change the
+	// wear limit, or remove it by setting removedAt).
+	async saveComponent({ id, ...data }: IGearComponentInput) {
+		if (id) {
+			await this._client
+				.update(components)
+				.set(data)
+				.where(eq(components.id, id));
+			return { id };
+		}
+		const newId = uuidv7();
+		await this._client.insert(components).values({ ...data, id: newId });
+		return { id: newId };
 	}
 
 	async editGear(id: string, data: Record<string, string>) {

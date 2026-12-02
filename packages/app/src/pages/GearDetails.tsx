@@ -5,7 +5,7 @@ import { useParams } from "react-router-dom";
 import { Bounce, toast } from "react-toastify";
 import { Box } from "../components/Box.js";
 import { Text } from "../components/Text.js";
-import { GearCard } from "../components/index.js";
+import { ComponentsSection, GearCard } from "../components/index.js";
 import { useDataClient, useLoading, useTheme } from "../contexts/index.js";
 import { useWebCachedReadRefresh } from "../hooks/useWebCachedReadRefresh.js";
 import { generateExternalGearLink } from "../utils/providers.js";
@@ -184,6 +184,12 @@ export function GearDetails() {
 				isEditable
 				maxDistanceEditable={gear.type === GearType.SHOES}
 			/>
+			{gear.type === GearType.BIKE ? (
+				<ComponentsSection
+					gear={gear}
+					onChange={() => loadGear({ showLoading: false })}
+				/>
+			) : null}
 			<Box
 				title="Provider Connections"
 				description="Check whether this gear is linked in each provider, or create the link."

@@ -23,7 +23,7 @@ interface GearCardProps {
 	maxDistanceEditable?: boolean;
 }
 
-function getPercentageColor(percentage: number) {
+export function getPercentageColor(percentage: number) {
 	if (percentage >= 100) return "bg-black";
 	if (percentage >= 80) return "bg-red-500";
 	if (percentage >= 50) return "bg-yellow-500";
@@ -281,7 +281,7 @@ export const GearCard: FC<GearCardProps> = ({
 				</SectionContainer>
 
 				{isEditable && !gearData.dateEnd ? (
-					<SectionContainer hasBorder>
+					<SectionContainer hasTopBorder>
 						<div className="space-y-2 text-sm">
 							<label className="flex items-center justify-between gap-3">
 								<span className="font-medium">Auto-assign to new</span>

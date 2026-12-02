@@ -4,6 +4,7 @@ import {
 	Channels,
 	type IActivityCreateInput,
 	type IDbActivityLap,
+	type IGearComponentInput,
 	type IGearCreateInput,
 	type IInbodyCreateInput,
 	type IInbodyUpdateInput,
@@ -262,6 +263,13 @@ ipcMain.handle(
 		},
 	) => {
 		return getDb().getInbodyData(params);
+	},
+);
+
+ipcMain.handle(
+	Channels.DB_COMPONENT_SAVE,
+	async (_event, data: IGearComponentInput) => {
+		return getDb().saveComponent(data);
 	},
 );
 

@@ -11,6 +11,7 @@ import type {
 	IDailyOverviewData,
 	IDbActivityLap,
 	IDbGearWithDistance,
+	IGearComponentInput,
 	IGearCreateInput,
 	IImportLogEntry,
 	IInbodyCreateInput,
@@ -159,6 +160,10 @@ export abstract class Client {
 			maximumDistance?: string;
 		},
 	): Promise<ProviderSuccessResponse>;
+
+	abstract saveComponent(
+		data: IGearComponentInput,
+	): Promise<ProviderSuccessResponse<{ id: string }>>;
 
 	abstract getStoreValue<T = Value>(key: StorageKeys): Promise<T | undefined>;
 	abstract setStoreValue(key: StorageKeys, value: Value): Promise<undefined>;

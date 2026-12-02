@@ -11,6 +11,7 @@ import type {
 	IDailyOverviewData,
 	IDbActivityLap,
 	IDbGearWithDistance,
+	IGearComponentInput,
 	IGearCreateInput,
 	IImportLogEntry,
 	IInbodyCreateInput,
@@ -311,6 +312,12 @@ export class MockClient implements Client {
 		_providerActivityId: string,
 	): Promise<ProviderSuccessResponse> {
 		return { success: true };
+	}
+
+	async saveComponent(
+		data: IGearComponentInput,
+	): Promise<ProviderSuccessResponse<{ id: string }>> {
+		return { success: true, id: data.id ?? "mock-component" };
 	}
 
 	async editGear(
