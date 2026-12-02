@@ -150,8 +150,3 @@ export const initializeClients = async () => {
 	await initializeGarminClient();
 	await initializeStravaClient();
 };
-
-export const reinitializeManagerDb = async () => {
-	manager.setDb(getDb());
-	manager.setCache(getCacheDb());
-};

@@ -63,6 +63,10 @@ function initializeProviderClient(
 	throw new Error(`Unsupported provider: ${providerOptions.provider}`);
 }
 
+// Start times of the same workout on two providers can differ by a few
+// seconds (rounding, device vs upload); different workouts differ by far more.
+const UPLOAD_MATCH_TOLERANCE_MS = 60_000;
+
 export class ProviderManager {
 	private _queue = new pQueue({ concurrency: 1 });
 	private _db: Db;
@@ -394,7 +398,7 @@ export class ProviderManager {
 		);
 	}
 
-	public uploadActivityFile(params: {
+	public async uploadActivityFile(params: {
 		provider: Providers;
 		providerActivityId: string;
 		target: Providers;
@@ -406,9 +410,24 @@ export class ProviderManager {
 			params.providerActivityId,
 		);
 		const targetClient = this._getProvider(params.target);
-		return targetClient
-			.uploadActivity(filePath)
-			.then((activityId) => this.syncActivity(params.target, activityId));
+		const uploadedId = await targetClient.uploadActivity(filePath);
+		const payload = await targetClient.syncActivity(uploadedId);
+		// A "duplicate" answer names the activity the target matched, which can
+		// be a different workout whose file looked the same (e.g. COROS file ids
+		// before they were made unique). Linking it would be silently wrong.
+		const source = await this._db.getActivityByProviderActivityId(
+			params.providerActivityId,
+		);
+		if (
+			source &&
+			Math.abs(payload.activity.data.timestamp - source.timestamp) >
+				UPLOAD_MATCH_TOLERANCE_MS
+		) {
+			throw new Error(
+				`${params.target} matched this upload to a different activity (${uploadedId}); it was not uploaded`,
+			);
+		}
+		return this.insertInDatabase(payload);
 	}
 
 	public downloadActivityFile(params: {

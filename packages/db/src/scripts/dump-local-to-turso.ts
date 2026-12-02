@@ -1,5 +1,5 @@
 import "dotenv/config";
-import { createClient } from "@libsql/client";
+import { type Transaction, createClient } from "@libsql/client";
 
 type SqlValue = string | number | bigint | ArrayBuffer | null;
 type SqlRow = Record<string, unknown>;
@@ -226,7 +226,7 @@ async function validateTableColumns(params: {
 
 async function copyTable(params: {
 	local: ReturnType<typeof createClient>;
-	remote: ReturnType<typeof createClient>;
+	remote: Transaction;
 	table: string;
 	batchSize: number;
 	dryRun: boolean;
@@ -267,7 +267,6 @@ async function copyTable(params: {
 				sql: insertSql,
 				args: mapRow(row, columns) as SqlValue[],
 			})),
-			"write",
 		);
 		copied += rows.length;
 	}
@@ -276,7 +275,7 @@ async function copyTable(params: {
 }
 
 async function clearTables(params: {
-	remote: ReturnType<typeof createClient>;
+	remote: Transaction;
 	tables: string[];
 	dryRun: boolean;
 }) {
@@ -336,18 +335,30 @@ async function run() {
 			`${options.dryRun ? "Dry run: " : ""}copying ${tables.length} table(s)`,
 		);
 
-		if (options.clearRemote) {
-			await clearTables({ remote, tables, dryRun: options.dryRun });
-		}
+		// One transaction: a failure mid-copy (network, a bad row) must not
+		// leave the remote cleared and half refilled.
+		const tx = await remote.transaction("write");
+		try {
+			if (options.clearRemote) {
+				await clearTables({ remote: tx, tables, dryRun: options.dryRun });
+			}
 
-		for (const table of tables) {
-			await copyTable({
-				local,
-				remote,
-				table,
-				batchSize: options.batchSize,
-				dryRun: options.dryRun,
-			});
+			for (const table of tables) {
+				await copyTable({
+					local,
+					remote: tx,
+					table,
+					batchSize: options.batchSize,
+					dryRun: options.dryRun,
+				});
+			}
+			await tx.commit();
+		} catch (error) {
+			// A dropped connection fails the rollback too; report the real error.
+			await tx.rollback().catch(() => undefined);
+			throw error;
+		} finally {
+			tx.close();
 		}
 	} finally {
 		await Promise.all([local.close(), remote.close()]);

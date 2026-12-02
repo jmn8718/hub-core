@@ -901,6 +901,96 @@ describe("db", () => {
 		).toBeUndefined();
 	});
 
+	test("should not revive a deleted activity when another provider imports it", async () => {
+		const timestamp = Date.now() + 40;
+		const payload = (providerId: string, provider: Providers) => ({
+			activity: {
+				data: {
+					name: "Deleted run",
+					timestamp,
+					timezone: "Asia/Seoul",
+					distance: 5000,
+					duration: 1500,
+					manufacturer: "test",
+					locationName: "",
+					locationCountry: "",
+					startLatitude: 0,
+					startLongitude: 0,
+					type: ActivityType.RUN,
+					isEvent: 0 as const,
+					metadata: { averagePace: 300 },
+				},
+				providerActivity: {
+					id: providerId,
+					provider,
+					original: false,
+					timestamp,
+					data: "{}",
+				},
+			},
+		});
+		const deletedId = await db.insertActivity(
+			payload(`strava-${uuidv7()}`, Providers.STRAVA),
+		);
+		if (!deletedId) throw new Error("expected inserted activity id");
+		await db.deleteActivity(deletedId);
+
+		const result = await db.insertActivity(
+			payload(`coros-${uuidv7()}`, Providers.COROS),
+		);
+		expect(result).toBeUndefined();
+		const rows = await client.all<{ deleted_at: string | null }>(
+			sql`SELECT deleted_at FROM activities WHERE id = ${deletedId}`,
+		);
+		expect(rows[0]?.deleted_at).toBeTruthy();
+	});
+
+	test("should link an import to the kept copy when a same-time duplicate was deleted", async () => {
+		const timestamp = Date.now() + 60;
+		const payload = (providerId: string, provider: Providers, at: number) => ({
+			activity: {
+				data: {
+					name: "Duplicate run",
+					timestamp: at,
+					timezone: "Asia/Seoul",
+					distance: 5000,
+					duration: 1500,
+					manufacturer: "test",
+					locationName: "",
+					locationCountry: "",
+					startLatitude: 0,
+					startLongitude: 0,
+					type: ActivityType.RUN,
+					isEvent: 0 as const,
+				},
+				providerActivity: {
+					id: providerId,
+					provider,
+					original: false,
+					timestamp: at,
+					data: "{}",
+				},
+			},
+		});
+		// Two copies of one workout at the same time; the older one is deleted.
+		const deletedId = await db.insertActivity(
+			payload(`strava-${uuidv7()}`, Providers.STRAVA, timestamp),
+		);
+		const keptId = await db.insertActivity(
+			payload(`garmin-${uuidv7()}`, Providers.GARMIN, timestamp + 1),
+		);
+		if (!deletedId || !keptId) throw new Error("expected inserted ids");
+		await client.run(
+			sql`UPDATE activities SET timestamp = ${timestamp} WHERE id = ${keptId}`,
+		);
+		await db.deleteActivity(deletedId);
+
+		const result = await db.insertActivity(
+			payload(`coros-${uuidv7()}`, Providers.COROS, timestamp),
+		);
+		expect(result).toBe(keptId);
+	});
+
 	test("should not reconnect a provider gear the user disconnected", async () => {
 		const providerGearId = `tombstone-${uuidv7()}`;
 		const payload = {

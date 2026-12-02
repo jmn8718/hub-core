@@ -1,6 +1,6 @@
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { createClient } from "@libsql/client";
+import { type Transaction, createClient } from "@libsql/client";
 import { config as loadEnv } from "dotenv";
 import { Pool } from "pg";
 import { createDbClient } from "../client";
@@ -317,12 +317,14 @@ async function resolveTableColumns(params: {
 
 async function copyTable(params: {
 	local: LibsqlClient;
+	// Writes go through the run's transaction; reads use the client.
+	writer: Transaction;
 	remote: Pool;
 	table: string;
 	batchSize: number;
 	dryRun: boolean;
 }) {
-	const { local, remote, table, batchSize, dryRun } = params;
+	const { local, writer, remote, table, batchSize, dryRun } = params;
 	const { columns, orderBy } = await resolveTableColumns({
 		local,
 		remote,
@@ -358,12 +360,11 @@ async function copyTable(params: {
 		});
 		if (rows.length === 0) break;
 
-		await local.batch(
+		await writer.batch(
 			rows.map((row) => ({
 				sql: insertSql,
 				args: columns.map((column) => mapPostgresValue(column, row[column])),
 			})),
-			"write",
 		);
 		copied += rows.length;
 	}
@@ -373,7 +374,7 @@ async function copyTable(params: {
 }
 
 async function clearTables(params: {
-	local: LibsqlClient;
+	local: Transaction;
 	tables: string[];
 	dryRun: boolean;
 }) {
@@ -449,19 +450,32 @@ async function run() {
 			`${options.dryRun ? "Dry run: " : ""}copying ${tables.length} table(s) from Postgres to ${options.localUrl}`,
 		);
 
-		if (options.clearLocal) {
-			await clearTables({ local, tables, dryRun: options.dryRun });
-		}
-
+		// One transaction: a failure mid-copy (network, a bad row) must not
+		// leave the local database cleared and half refilled.
 		let total = 0;
-		for (const table of tables) {
-			total += await copyTable({
-				local,
-				remote,
-				table,
-				batchSize: options.batchSize,
-				dryRun: options.dryRun,
-			});
+		const tx = await local.transaction("write");
+		try {
+			if (options.clearLocal) {
+				await clearTables({ local: tx, tables, dryRun: options.dryRun });
+			}
+
+			for (const table of tables) {
+				total += await copyTable({
+					local,
+					writer: tx,
+					remote,
+					table,
+					batchSize: options.batchSize,
+					dryRun: options.dryRun,
+				});
+			}
+			await tx.commit();
+		} catch (error) {
+			// A dropped connection fails the rollback too; report the real error.
+			await tx.rollback().catch(() => undefined);
+			throw error;
+		} finally {
+			tx.close();
 		}
 
 		if (!options.dryRun) {

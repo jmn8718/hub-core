@@ -14,7 +14,6 @@ import icon from "../../resources/icon.png?asset";
 import { initializeClients } from "./client.js";
 import { initializeDbConnection } from "./db.js";
 import { isExternalHttpUrl } from "./ipc/guards.js";
-import { storage } from "./storage.js";
 
 // Injected by electron.vite.config.ts from package.json at build time, so it
 // works in packaged builds where package.json lives inside app.asar.
@@ -179,6 +178,14 @@ function createMainWindow(): BrowserWindow {
 		return { action: "deny" };
 	});
 
+	// The window only ever shows the app. Without this, a dropped .html file or
+	// a plain link replaces the page, and that page gets the full IPC bridge
+	// (stored provider credentials included). In-app routes use pushState,
+	// which does not fire will-navigate.
+	mainWindow.webContents.on("will-navigate", (event) => {
+		event.preventDefault();
+	});
+
 	// HMR for renderer base on electron-vite cli.
 	// Load the remote URL for development or the local html file for production.
 	if (is.dev && process.env.ELECTRON_RENDERER_URL) {
@@ -192,7 +199,6 @@ function createMainWindow(): BrowserWindow {
 
 async function initializeAppBackend() {
 	await initializeDbConnection();
-	storage.initRenderer();
 	await initializeClients();
 }
 

@@ -1,6 +1,6 @@
 import "dotenv/config";
 import { createClient } from "@libsql/client";
-import { Pool } from "pg";
+import { Pool, type PoolClient } from "pg";
 
 type SqlValue = string | number | bigint | ArrayBuffer | null;
 type SqlRow = Record<string, unknown>;
@@ -121,7 +121,10 @@ async function getRemoteColumns(pool: Pool, table: string) {
 	return result.rows.map((row) => row.column_name);
 }
 
-async function getRemotePrimaryKeyColumns(pool: Pool, table: string) {
+async function getRemotePrimaryKeyColumns(
+	pool: Pool | PoolClient,
+	table: string,
+) {
 	const result = await pool.query<{
 		column_name: string;
 	}>(
@@ -298,7 +301,7 @@ async function validateTableColumns(params: {
 
 async function copyTable(params: {
 	local: ReturnType<typeof createClient>;
-	remote: Pool;
+	remote: Pool | PoolClient;
 	table: string;
 	batchSize: number;
 	dryRun: boolean;
@@ -372,7 +375,7 @@ async function copyTable(params: {
 }
 
 async function clearTables(params: {
-	remote: Pool;
+	remote: Pool | PoolClient;
 	tables: string[];
 	dryRun: boolean;
 }) {
@@ -428,18 +431,31 @@ async function run() {
 			`${options.dryRun ? "Dry run: " : ""}copying ${tables.length} table(s)`,
 		);
 
-		if (options.clearRemote) {
-			await clearTables({ remote, tables, dryRun: options.dryRun });
-		}
+		// One transaction: a failure mid-copy (network, a bad row) must not
+		// leave the remote cleared and half refilled.
+		const tx = await remote.connect();
+		try {
+			await tx.query("BEGIN");
+			if (options.clearRemote) {
+				await clearTables({ remote: tx, tables, dryRun: options.dryRun });
+			}
 
-		for (const table of tables) {
-			await copyTable({
-				local,
-				remote,
-				table,
-				batchSize: options.batchSize,
-				dryRun: options.dryRun,
-			});
+			for (const table of tables) {
+				await copyTable({
+					local,
+					remote: tx,
+					table,
+					batchSize: options.batchSize,
+					dryRun: options.dryRun,
+				});
+			}
+			await tx.query("COMMIT");
+		} catch (error) {
+			// A dropped connection fails the rollback too; report the real error.
+			await tx.query("ROLLBACK").catch(() => undefined);
+			throw error;
+		} finally {
+			tx.release();
 		}
 	} finally {
 		await Promise.all([local.close(), remote.end()]);

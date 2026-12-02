@@ -119,30 +119,6 @@ export function getEnvProviderConfig(provider: Providers) {
 	return envProviderConfigs[provider];
 }
 
-export async function syncStravaActivitiesForExternalId(
-	externalId: string,
-): Promise<boolean> {
-	const profile = await db.getProfileToken(Providers.STRAVA, externalId);
-	const config = envProviderConfigs[Providers.STRAVA];
-
-	if (!profile?.refreshToken || !config?.options) {
-		return false;
-	}
-
-	const scopedManager = createProviderManager();
-	scopedManager.initializeClient({
-		provider: Providers.STRAVA,
-		options: config.options,
-	});
-	await scopedManager.connect(Providers.STRAVA, {
-		refreshToken: profile.refreshToken,
-		accessToken: profile.accessToken,
-		externalId,
-	});
-	await scopedManager.sync(Providers.STRAVA);
-	return true;
-}
-
 export async function syncStravaActivityForExternalId(
 	externalId: string,
 	activityId: string,

@@ -15,11 +15,7 @@ import { assertSafeSegment, isExternalHttpUrl } from "./guards.js";
 // import other scoped ipc files
 import "./activity.js";
 import "./db.js";
-import "./gear.js";
 import "./providers.js";
-
-// implement common ipc messages
-ipcMain.on("ping", () => console.log("pong"));
 
 ipcMain.handle(
 	Channels.FOLDER_GET,

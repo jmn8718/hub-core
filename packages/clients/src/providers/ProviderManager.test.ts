@@ -1,5 +1,5 @@
 import { createTestCacheDb, createTestDb } from "@repo/db/utils";
-import { Providers } from "@repo/types";
+import { ActivityType, Providers } from "@repo/types";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { activities, activitiesData, gears } from "../mocks/garmin.js";
 import { ProviderManager } from "./ProviderManager.js";
@@ -69,6 +69,101 @@ describe("provider manager", () => {
 
 		const dbGear = await db.getGears({});
 		expect(dbGear.count).to.eq(2);
+	});
+
+	test("refuses an upload the target matched to a different activity", async () => {
+		await provider.connect(Providers.GARMIN, {
+			username: "user1",
+			password: "password2",
+		});
+		// Years away from the mocked Garmin activity (November 2024).
+		const sourceStart = Date.parse("2020-01-01T07:00:00.000Z");
+		await db.insertActivity({
+			activity: {
+				data: {
+					name: "Source run",
+					timestamp: sourceStart,
+					timezone: "Asia/Seoul",
+					distance: 5000,
+					duration: 1500,
+					manufacturer: "COROS",
+					locationName: "",
+					locationCountry: "",
+					startLatitude: 0,
+					startLongitude: 0,
+					type: ActivityType.RUN,
+					isEvent: 0,
+				},
+				providerActivity: {
+					id: "source-run",
+					provider: Providers.GARMIN,
+					original: true,
+					timestamp: sourceStart,
+					data: "{}",
+				},
+			},
+		});
+		// Garmin answers "duplicate" with an activity from another day.
+		vi.spyOn(
+			provider.getClient(Providers.GARMIN),
+			"uploadActivity",
+		).mockResolvedValue(activities[0].activityId.toString());
+
+		await expect(
+			provider.uploadActivityFile({
+				provider: Providers.GARMIN,
+				providerActivityId: "source-run",
+				target: Providers.GARMIN,
+				downloadPath: "/tmp",
+			}),
+		).rejects.toThrow("different activity");
+	});
+
+	test("links an upload the target matched to the same workout", async () => {
+		await provider.connect(Providers.GARMIN, {
+			username: "user1",
+			password: "password2",
+		});
+		const garminId = activities[0].activityId.toString();
+		const garmin = provider.getClient(Providers.GARMIN);
+		const { timestamp } = (await garmin.syncActivity(garminId)).activity.data;
+		await db.insertActivity({
+			activity: {
+				data: {
+					name: "Source run",
+					timestamp,
+					timezone: "Asia/Seoul",
+					distance: 5000,
+					duration: 1500,
+					manufacturer: "COROS",
+					locationName: "",
+					locationCountry: "",
+					startLatitude: 0,
+					startLongitude: 0,
+					type: ActivityType.RUN,
+					isEvent: 0,
+				},
+				providerActivity: {
+					id: "same-run",
+					provider: Providers.GARMIN,
+					original: true,
+					timestamp,
+					data: "{}",
+				},
+			},
+		});
+		vi.spyOn(garmin, "uploadActivity").mockResolvedValue(garminId);
+
+		const activityId = await provider.uploadActivityFile({
+			provider: Providers.GARMIN,
+			providerActivityId: "same-run",
+			target: Providers.GARMIN,
+			downloadPath: "/tmp",
+		});
+		expect(activityId).toBeTruthy();
+		expect((await db.getActivityByProviderActivityId(garminId))?.id).toBe(
+			activityId,
+		);
 	});
 
 	test("should sync activities and gear", async () => {

@@ -113,16 +113,25 @@ function mapActivityType(type: string, title: string): ActivityType {
 	} else if (title.toLowerCase().includes("hike")) {
 		defaultType = ActivityType.HIKE;
 	}
+	// Same grouping as Garmin: virtual and e-bike variants count as their sport.
 	switch (type.toLowerCase()) {
 		case "run":
+		case "virtualrun":
+		case "trailrun":
 			return ActivityType.RUN;
 		case "ride":
+		case "virtualride":
+		case "ebikeride":
+		case "emountainbikeride":
+		case "mountainbikeride":
+		case "gravelride":
 			return ActivityType.BIKE;
 		case "hike":
 			return ActivityType.HIKE;
 		case "swim":
 			return ActivityType.SWIM;
 		case "workout":
+		case "weighttraining":
 			return ActivityType.GYM;
 		default:
 			return defaultType;
@@ -411,7 +420,6 @@ function mapAthleteGear(params: {
 	id: string;
 	name: string;
 	nickname?: string;
-	distance: number;
 	type: GearType;
 	raw: unknown;
 }): IInsertGearPayload {
@@ -430,19 +438,12 @@ function mapAthleteGear(params: {
 			code,
 			dateBegin: undefined,
 			dateEnd: undefined,
-			maximumDistance: Math.round(params.distance || 0),
+			// Strava's gear distance is what it has already covered, not a limit.
+			maximumDistance: 0,
 			type: params.type,
 			brand: "strava",
 		},
 	};
-}
-
-function normalizeWebDistance(value: string | number | undefined): number {
-	if (typeof value === "number") return value;
-	if (!value) return 0;
-	const parsed = Number.parseFloat(value);
-	if (Number.isNaN(parsed)) return 0;
-	return Math.round(parsed * 1609.34);
 }
 
 function mapWebShoe(shoe: StravaWebShoe): IInsertGearPayload {
@@ -472,7 +473,7 @@ function mapWebShoe(shoe: StravaWebShoe): IInsertGearPayload {
 			maximumDistance:
 				typeof shoe.notification_distance === "number"
 					? shoe.notification_distance
-					: normalizeWebDistance(shoe.total_distance),
+					: 0,
 			type: GearType.SHOES,
 			brand,
 		},
@@ -752,7 +753,6 @@ export class StravaClient extends Base implements Client {
 				id: bike.id,
 				name: bike.name,
 				nickname: bike.nickname,
-				distance: bike.distance,
 				type: GearType.BIKE,
 				raw: bike,
 			}),
@@ -762,7 +762,6 @@ export class StravaClient extends Base implements Client {
 				id: shoe.id,
 				name: shoe.name,
 				nickname: shoe.nickname,
-				distance: shoe.distance,
 				type: GearType.SHOES,
 				raw: shoe,
 			}),

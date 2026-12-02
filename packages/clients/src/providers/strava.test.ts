@@ -410,6 +410,8 @@ describe.sequential("strava client connect()", () => {
 		expect(result).toHaveLength(3);
 		expect(result[0]?.providerGear.id).toBe("b5079135");
 		expect(result[0]?.data.type).toBe(GearType.BIKE);
+		// Distance already ridden is not a wear limit.
+		expect(result[0]?.data.maximumDistance).toBe(0);
 		expect(result[1]?.providerGear.id).toBe("g15141752");
 		expect(result[1]?.data.type).toBe(GearType.SHOES);
 		expect(result[1]?.data.maximumDistance).toBe(700000);
@@ -741,6 +743,24 @@ describe.sequential("strava client connect()", () => {
 			result.activity.data.metadata as { averagePace?: number } | undefined
 		)?.averagePace;
 		expect(averagePace).toBeCloseTo(304, 5);
+	});
+
+	test("maps a Zwift ride without 'ride' in its title to bike", async () => {
+		await client.connect({ refreshToken: "token" });
+		const virtualRideId = "900000000001";
+		activitiesData[virtualRideId] = {
+			...activitiesData["14917221023"],
+			id: Number(virtualRideId),
+			name: "Zwift - Tempo in Watopia",
+			type: "VirtualRide",
+			sport_type: "VirtualRide",
+		};
+		try {
+			const result = await client.syncActivity(virtualRideId);
+			expect(result.activity.data.type).toBe(ActivityType.BIKE);
+		} finally {
+			delete activitiesData[virtualRideId];
+		}
 	});
 
 	test("maps cycling metadata from strava activity details", async () => {

@@ -53,10 +53,6 @@ class Storage {
 	deleteValue(key: string) {
 		this.store.delete(key);
 	}
-
-	initRenderer() {
-		return Store.initRenderer();
-	}
 }
 
 export const storage = new Storage();

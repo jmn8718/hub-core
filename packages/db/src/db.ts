@@ -179,17 +179,6 @@ const fillEmptyMonths = (
 	return Array.from(monthsMap.values());
 };
 
-const startOfWeek = (dateValue: Date | number | string): Date => {
-	const date = new Date(
-		dateValue instanceof Date ? dateValue.getTime() : Number(dateValue),
-	);
-	const day = date.getDay(); // 0 (Sun) -> 6 (Sat)
-	const diff = day === 0 ? -6 : 1 - day;
-	date.setDate(date.getDate() + diff);
-	date.setHours(0, 0, 0, 0);
-	return date;
-};
-
 const localDateFormatterCache = new Map<string, Intl.DateTimeFormat>();
 
 const formatUtcDateKey = (date: Date): string => {
@@ -1614,6 +1603,7 @@ export class Db {
 				startLongitude: activities.startLongitude,
 				metadata: activities.metadata,
 				type: activities.type,
+				deletedAt: activities.deletedAt,
 			})
 			.from(activities)
 			.where(
@@ -1621,9 +1611,19 @@ export class Db {
 					? eq(activities.id, activityId)
 					: eq(activities.timestamp, activity.data.timestamp),
 			)
+			// A deleted copy only counts when no active activity shares the time.
+			.orderBy(sql`${activities.deletedAt} IS NOT NULL`)
 			.limit(1);
 
 		const dbActivity = query[0];
+		// The user deleted this workout; another provider's copy of it must not
+		// bring it back (editing it below would clear deleted_at).
+		if (dbActivity?.deletedAt) {
+			console.log(
+				`${dbActivity.id} matches a deleted activity, skipping insert`,
+			);
+			return undefined;
+		}
 		if (dbActivity) {
 			activityId = dbActivity.id;
 			const updateData: Record<string, string | Record<string, unknown>> = {};
